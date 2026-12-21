@@ -18,7 +18,7 @@ import {
   useI18n,
 } from '../lib/i18n'
 import { hitTopOfRange, lastLogFor, weekInfo } from '../lib/progress'
-import { elapsedMs, nextOpenStep, toSession } from '../lib/session'
+import { elapsedMs, nextOpenStep, restAfter, setCustomRest, toSession } from '../lib/session'
 import type { ActiveSession, Stage } from '../lib/session'
 import { useStore } from '../lib/store'
 import { fmtClock, sounds, useNow, useWakeLock } from '../lib/timer'
@@ -133,7 +133,7 @@ export function SessionView({ onMinimize }: { onMinimize: () => void }) {
         if (settings.sound) sounds.finish()
         return
       }
-      const restSec = x.slots[st.ex].rest > 0 ? Math.max(10, x.slots[st.ex].rest + settings.restOffset) : 0
+      const restSec = restAfter(x.slots[st.ex].rest, settings.restOffset, x.customRest)
       x.cursor = next
       x.rest = restSec ? { endsAt: Date.now() + restSec * 1000, total: restSec, pausedRemaining: null } : null
       if (settings.sound && !restSec) sounds.tick()
@@ -422,6 +422,8 @@ export function SessionView({ onMinimize }: { onMinimize: () => void }) {
               x.rest.total = Math.max(1, x.rest.total + d)
             })
           }
+          onCustom={(sec) => update((x) => setCustomRest(x, sec, Date.now()))}
+          onUsePlan={() => update((x) => void delete x.customRest)}
         />
       )}
 
@@ -476,7 +478,8 @@ function MainStep({
   const last = lastLogFor(sessions, ex.id)
   const maxed = last ? hitTopOfRange(last.log, slot.repMax) : false
   const note = anchorNoteL(ex.id, settings, lang)
-  const restLabel = slot.rest ? `${Math.max(10, slot.rest + settings.restOffset)} ${t('s', 'с')}` : t('Straight on', 'Без паузы')
+  const restSec = restAfter(slot.rest, settings.restOffset, s.customRest)
+  const restLabel = restSec ? `${restSec} ${t('s', 'с')}` : t('Straight on', 'Без паузы')
   const isTimed = !!slot.timed
   const unit = slot.per
     ? lang === 'ru'

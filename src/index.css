@@ -1691,6 +1691,20 @@ textarea.input {
   gap: 10px;
 }
 
+.rest-custom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: hsl(220 18% 72%);
+}
+
+.rest-custom .input {
+  width: 92px;
+  color: var(--ink);
+  text-align: center;
+}
+
 .rest .btn-ghost {
   background: hsl(0 0% 100% / 0.07);
   border-color: hsl(0 0% 100% / 0.14);
@@ -1931,6 +1945,20 @@ textarea.input {
   font-size: 0.86rem;
   border-radius: 10px;
   min-width: 0;
+}
+
+.plan-rest {
+  display: flex;
+  gap: 4px;
+}
+
+.plan-rest select {
+  flex: 1;
+}
+
+.plan-rest input {
+  width: 58px;
+  flex: none;
 }
 
 /* Wraps under the load switch rather than shrinking until the value can't be seen. */

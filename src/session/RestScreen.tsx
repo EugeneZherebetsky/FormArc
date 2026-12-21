@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { exerciseThumb, getAnyExercise, useCatalog } from '../data/catalog'
 import { Icon } from '../components/Icon'
+import { NumberInput } from '../components/NumberInput'
 import { repsLabelL, useI18n } from '../lib/i18n'
+import { MAX_REST, MIN_REST } from '../lib/session'
 import type { ActiveSession } from '../lib/session'
 import { buzz, sounds } from '../lib/timer'
 import { useStore } from '../lib/store'
@@ -10,12 +12,16 @@ export function RestScreen({
   session,
   now,
   onAdjust,
+  onCustom,
+  onUsePlan,
   onTogglePause,
   onSkip,
 }: {
   session: ActiveSession
   now: number
   onAdjust: (deltaSec: number) => void
+  onCustom: (seconds: number) => void
+  onUsePlan: () => void
   onTogglePause: () => void
   onSkip: () => void
 }) {
@@ -26,6 +32,8 @@ export function RestScreen({
   const remainingMs = rest.pausedRemaining ?? Math.max(0, rest.endsAt - now)
   const remaining = Math.ceil(remainingMs / 1000)
   const lastSec = useRef<number | null>(null)
+  /** Time being typed, or null while the custom time form is closed. */
+  const [typed, setTyped] = useState<number | null>(null)
 
   useEffect(() => {
     if (rest.pausedRemaining !== null) return
@@ -86,12 +94,69 @@ export function RestScreen({
           <button type="button" className="btn btn-ghost" onClick={() => onAdjust(-15)} id="rest-minus">
             −15 {t('s', 'с')}
           </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            aria-expanded={typed !== null}
+            onClick={() => setTyped(typed === null ? (session.customRest ?? Math.min(MAX_REST, Math.max(MIN_REST, rest.total))) : null)}
+            id="rest-custom"
+          >
+            {t('Custom', 'Своё')}
+          </button>
           <button type="button" className="btn btn-ghost" onClick={() => onAdjust(15)} id="rest-plus">
             +15 {t('s', 'с')}
           </button>
         </div>
 
-        {nextEx && nextLog && nextSlot && step && (
+        {typed !== null && (
+          <form
+            className="rest-custom"
+            onSubmit={(e) => {
+              e.preventDefault()
+              onCustom(typed)
+              setTyped(null)
+            }}
+          >
+            <div className="row" style={{ gap: 10 }}>
+              <NumberInput
+                autoFocus
+                min={MIN_REST}
+                max={MAX_REST}
+                className="input num"
+                id="rest-custom-seconds"
+                aria-label={t('Rest time in seconds', 'Время отдыха в секундах')}
+                value={typed}
+                onChange={setTyped}
+                onFocus={(e) => e.target.select()}
+              />
+              <span>{t('s', 'с')}</span>
+              <button type="submit" className="btn btn-primary" id="rest-custom-set">
+                {t('Set', 'Готово')}
+              </button>
+            </div>
+            <span className="tiny">
+              {t(
+                `${MIN_REST}–${MAX_REST} s. Used for the rest of this workout.`,
+                `${MIN_REST}–${MAX_REST} с. Действует до конца тренировки.`,
+              )}
+            </span>
+            {session.customRest !== undefined && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                id="rest-use-plan"
+                onClick={() => {
+                  onUsePlan()
+                  setTyped(null)
+                }}
+              >
+                {t('Use plan times from the next rest', 'Дальше отдых по плану')}
+              </button>
+            )}
+          </form>
+        )}
+
+        {typed === null && nextEx && nextLog && nextSlot && step && (
           <div className="rest-next">
             <img src={exerciseThumb(nextEx.id)} alt="" />
             <div className="grow">

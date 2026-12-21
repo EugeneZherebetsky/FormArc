@@ -15,6 +15,7 @@ import { PLAN_PRESETS } from '../data/presets'
 import { WORKOUTS } from '../data/program'
 import { bandLabelL, localizeGroup, pluralExercises, unitLabel, useI18n } from '../lib/i18n'
 import { estimateCustomMinutes } from '../lib/progress'
+import { MAX_REST, MIN_REST } from '../lib/session'
 import { useStore } from '../lib/store'
 import { BAND_LEVELS, convertWeight } from '../lib/types'
 import type { BandLevel, CustomPlan, CustomPlanItem, ExerciseId, WeightUnit, WorkoutId } from '../lib/types'
@@ -75,6 +76,49 @@ const withOrderedReps = (item: CustomPlanItem): CustomPlanItem =>
 
 const REST_OPTIONS = [0, 30, 45, 60, 90]
 const PICKER_PAGE = 40
+
+/** Rest presets plus "Custom", which opens a field for any other time. */
+function RestField({ value, onChange }: { value: number; onChange: (rest: number) => void }) {
+  const { t } = useI18n()
+  const [picked, setPicked] = useState(false)
+  const custom = picked || !REST_OPTIONS.includes(value)
+  return (
+    <div className="plan-ctrl">
+      <span>{custom ? t('Rest (s)', 'Отдых (с)') : t('Rest', 'Отдых')}</span>
+      <div className="plan-rest">
+        <select
+          className="input"
+          aria-label={t('Rest', 'Отдых')}
+          value={custom ? 'custom' : value}
+          onChange={(e) => {
+            const isCustom = e.target.value === 'custom'
+            setPicked(isCustom)
+            // A typed time can't be 0, so leaving "superset" starts from the usual rest.
+            if (!isCustom) onChange(Number(e.target.value))
+            else if (value === 0) onChange(60)
+          }}
+        >
+          {REST_OPTIONS.map((r) => (
+            <option key={r} value={r}>
+              {r === 0 ? t('0 s (Superset)', '0 с (суперсет)') : `${r} ${t('s', 'с')}`}
+            </option>
+          ))}
+          <option value="custom">{t('Custom', 'Своё')}</option>
+        </select>
+        {custom && (
+          <NumberInput
+            min={MIN_REST}
+            max={MAX_REST}
+            className="input num"
+            aria-label={t('Rest time in seconds', 'Время отдыха в секундах')}
+            value={value}
+            onChange={onChange}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
 
 export function CustomPlanSheet({
   initial,
@@ -369,20 +413,7 @@ export function CustomPlanSheet({
                         <option value="leg">{t('/ leg', '/ ногу')}</option>
                       </select>
                     </label>
-                    <label className="plan-ctrl">
-                      <span>{t('Rest', 'Отдых')}</span>
-                      <select
-                        className="input"
-                        value={item.rest}
-                        onChange={(e) => updateItem(i, { rest: Number(e.target.value) })}
-                      >
-                        {REST_OPTIONS.map((r) => (
-                          <option key={r} value={r}>
-                            {r === 0 ? t('0 s (Superset)', '0 с (суперсет)') : `${r} ${t('s', 'с')}`}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <RestField value={item.rest} onChange={(rest) => updateItem(i, { rest })} />
                   </div>
 
                   <div className="row wrap" style={{ gap: 8 }}>

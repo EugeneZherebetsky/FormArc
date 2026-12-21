@@ -36,8 +36,29 @@ export interface ActiveSession {
   queue: Step[]
   cursor: number
   rest: RestState | null
+  /** Rest time typed during the workout, in seconds. Replaces the planned rests that follow. */
+  customRest?: number
   effort?: number
   notes?: string
+}
+
+/** Limits for a typed rest time. 0 (superset) is a separate choice, not a time. */
+export const MIN_REST = 10
+export const MAX_REST = 600
+
+/** Seconds to rest after a set. 0 = superset, which a typed time must not break up. */
+export function restAfter(slotRest: number, restOffset: number, customRest?: number): number {
+  if (slotRest <= 0) return 0
+  return customRest ?? Math.max(MIN_REST, slotRest + restOffset)
+}
+
+/** Uses a typed time for the running rest, counted from now, and for the rests after it. */
+export function setCustomRest(s: ActiveSession, seconds: number, now: number) {
+  s.customRest = seconds
+  if (!s.rest) return
+  s.rest.total = seconds
+  if (s.rest.pausedRemaining !== null) s.rest.pausedRemaining = seconds * 1000
+  else s.rest.endsAt = now + seconds * 1000
 }
 
 export function buildQueue(slots: Slot[], exercises: ExerciseLog[]): Step[] {
