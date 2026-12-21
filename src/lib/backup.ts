@@ -150,7 +150,7 @@ export function cleanSettings(v: unknown): Settings {
   for (const k of ['hasDoorAnchor', 'sound', 'vibration', 'keepAwake', 'showSafetyCheck'] as const) {
     if (typeof v[k] === 'boolean') out[k] = v[k]
   }
-  if (isInt(v.restOffset, -600, 600)) out.restOffset = v.restOffset
+  if (isInt(v.restOffset, -60, 120)) out.restOffset = v.restOffset
   if (v.weightUnit === 'kg' || v.weightUnit === 'lb') out.weightUnit = v.weightUnit
   if (v.lang === 'en' || v.lang === 'ru') out.lang = v.lang
   if (v.theme === 'light' || v.theme === 'dark' || v.theme === 'system') out.theme = v.theme

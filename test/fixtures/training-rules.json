@@ -1,0 +1,34 @@
+{
+  "phases": [
+    { "week": 1, "phase": "learn", "cycle": 1 },
+    { "week": 2, "phase": "learn", "cycle": 1 },
+    { "week": 3, "phase": "build", "cycle": 1 },
+    { "week": 7, "phase": "push", "cycle": 1 },
+    { "week": 8, "phase": "recover", "cycle": 1 },
+    { "week": 9, "phase": "build", "cycle": 2 },
+    { "week": 13, "phase": "push", "cycle": 2 },
+    { "week": 14, "phase": "recover", "cycle": 2 },
+    { "week": 15, "phase": "build", "cycle": 3 }
+  ],
+  "weeks": [
+    { "start": "2026-01-05", "today": "2026-01-11", "week": 1 },
+    { "start": "2026-01-05", "today": "2026-01-12", "week": 2 },
+    { "start": "2026-02-01", "today": "2026-01-01", "week": 1 },
+    { "start": "2026-03-02", "today": "2026-04-05", "week": 5 },
+    { "start": "2026-03-02", "today": "2026-04-06", "week": 6 },
+    { "start": "2026-10-19", "today": "2026-11-01", "week": 2 },
+    { "start": "2026-10-19", "today": "2026-11-02", "week": 3 }
+  ],
+  "topOfRange": [
+    { "name": "every set at the top", "repMax": 12, "timed": false, "sets": [[12, true], [13, true]], "hit": true },
+    { "name": "one set below the top", "repMax": 12, "timed": false, "sets": [[12, true], [11, true]], "hit": false },
+    { "name": "a set not done", "repMax": 12, "timed": false, "sets": [[12, true], [12, true], [12, false]], "hit": false },
+    { "name": "a single set", "repMax": 12, "timed": false, "sets": [[15, true]], "hit": false },
+    { "name": "a timed hold", "repMax": 45, "timed": true, "sets": [[45, true], [45, true]], "hit": false }
+  ],
+  "minutes": [
+    { "items": [{ "sets": 4, "repMin": 6, "repMax": 8, "rest": 90, "per": "", "timed": false }], "minutes": 18 },
+    { "items": [{ "sets": 3, "repMin": 10, "repMax": 12, "rest": 60, "per": "side", "timed": false }], "minutes": 17 },
+    { "items": [{ "sets": 2, "repMin": 30, "repMax": 45, "rest": 30, "per": "side", "timed": true }], "minutes": 14 }
+  ]
+}

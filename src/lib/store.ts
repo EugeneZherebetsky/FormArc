@@ -24,7 +24,10 @@ export interface Store {
   logout: () => Promise<void>
   syncNow: () => Promise<{ ok: boolean; message: string }>
   importData: (data: unknown) => { imported: number; dropped: number }
+  /** Clears this device only. Synced data returns at the next sync. */
   resetAll: () => void
+  /** Deletes the account's workouts, plans, schedule and settings on the server and here. */
+  deleteAllData: () => Promise<boolean>
 }
 
 export const StoreContext = createContext<Store | null>(null)

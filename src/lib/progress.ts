@@ -2,7 +2,7 @@ import { canonicalExerciseId } from '../data/catalog'
 import { getExercise } from '../data/exercises'
 import { PHASES, WORKOUTS, slotKey, toBlocks } from '../data/program'
 import type { Phase, PhaseId, Slot } from '../data/program'
-import type { ExerciseId, ExerciseLog, Session, Settings, WorkoutId } from './types'
+import type { CustomPlan, CustomPlanItem, ExerciseId, ExerciseLog, Session, Settings, WorkoutId } from './types'
 
 const DAY = 86_400_000
 
@@ -45,7 +45,8 @@ export function phaseForPlanWeek(planWeek: number): PhaseId {
 export function weekInfo(programStart: string | null, at = new Date()): WeekInfo {
   if (!programStart) return { week: 1, planWeek: 1, cycle: 1, phase: PHASES.learn }
   const start = parseISO(programStart)
-  const days = Math.floor((startOfDay(at).getTime() - start.getTime()) / DAY)
+  // Rounded because the day the clocks change is 23 or 25 hours long.
+  const days = Math.round((startOfDay(at).getTime() - start.getTime()) / DAY)
   const week = Math.max(1, Math.floor(days / 7) + 1)
   const { planWeek, cycle } = planWeekFor(week)
   return { week, planWeek, cycle, phase: PHASES[phaseForPlanWeek(planWeek)] }
@@ -61,6 +62,10 @@ export function planWeekFor(week: number): { planWeek: number; cycle: number } {
 /** True when an absolute program week is a Recover (deload) week. */
 export function isRecoverWeek(week: number): boolean {
   return phaseForPlanWeek(planWeekFor(week).planWeek) === 'recover'
+}
+
+function addDays(d: Date, days: number): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days)
 }
 
 function startOfDay(d: Date): Date {
@@ -143,18 +148,23 @@ export function hitTopOfRange(log: ExerciseLog, repMax: number): boolean {
 }
 
 export interface ProgressHint {
-  slot: Slot
   exerciseId: ExerciseId
-  workout: WorkoutId
+  planName: string
 }
 
-export function progressHints(sessions: Session[], settings: Settings): ProgressHint[] {
+/** Exercises in the user's plans that were done at the top of the rep range last time. */
+export function progressHints(sessions: Session[], customPlans: CustomPlan[]): ProgressHint[] {
   const out: ProgressHint[] = []
-  for (const w of ['A', 'B'] as WorkoutId[]) {
-    for (const slot of WORKOUTS[w].slots) {
-      const id = resolveExercise(w, slot, settings)
+  const seen = new Set<ExerciseId>()
+  for (const plan of customPlans) {
+    for (const item of plan.items) {
+      const id = canonicalExerciseId(item.exerciseId)
+      if (seen.has(id)) continue
+      seen.add(id)
       const last = lastLogFor(sessions, id)
-      if (last && hitTopOfRange(last.log, slot.repMax)) out.push({ slot, exerciseId: id, workout: w })
+      if (last && last.log.sets.length >= item.sets && hitTopOfRange(last.log, item.repMax)) {
+        out.push({ exerciseId: id, planName: plan.name })
+      }
     }
   }
   return out
@@ -162,7 +172,7 @@ export function progressHints(sessions: Session[], settings: Settings): Progress
 
 export function sessionsInWeek(sessions: Session[], weekStart: Date): Session[] {
   const a = weekStart.getTime()
-  const b = a + 7 * DAY
+  const b = addDays(weekStart, 7).getTime()
   return sessions.filter((s) => s.startedAt >= a && s.startedAt < b)
 }
 
@@ -170,10 +180,10 @@ export function sessionsInWeek(sessions: Session[], weekStart: Date): Session[] 
 export function weekStreak(sessions: Session[], goal = 3, now = new Date()): number {
   let wk = startOfWeek(now)
   let streak = 0
-  if (sessionsInWeek(sessions, wk).length < goal) wk = new Date(wk.getTime() - 7 * DAY)
+  if (sessionsInWeek(sessions, wk).length < goal) wk = addDays(wk, -7)
   while (sessionsInWeek(sessions, wk).length >= goal) {
     streak++
-    wk = new Date(wk.getTime() - 7 * DAY)
+    wk = addDays(wk, -7)
   }
   return streak
 }
@@ -199,10 +209,18 @@ export function estimateMinutes(workout: WorkoutId, phase: PhaseId): number {
   return Math.round(sec / 60 + 10)
 }
 
-export function estimateCustomMinutes(items: { sets: number; rest: number }[]): number {
-  let sec = 0
-  for (const item of items) sec += item.sets * (45 + item.rest)
-  return Math.max(5, Math.round(sec / 60 + 10))
+/** About 3.5 s per rep (or the hold time), doubled per side, plus rest and 10 min warm-up/cool-down. */
+export function estimateCustomMinutes(
+  items: Pick<CustomPlanItem, 'sets' | 'repMin' | 'repMax' | 'rest' | 'per' | 'timed'>[],
+): number {
+  if (items.length === 0) return 0
+  let sec = 10 * 60
+  for (const item of items) {
+    const reps = (item.repMin + item.repMax) / 2
+    const work = reps * (item.timed ? 1 : 3.5) * (item.per ? 2 : 1)
+    sec += Math.round(item.sets * (work + item.rest))
+  }
+  return Math.max(5, Math.round(sec / 60))
 }
 
 export function exerciseName(id: number): string {

@@ -161,7 +161,7 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'search_exercises',
-    description: 'Search FormArc’s 724-exercise library by keyword, equipment, body part, category, or difficulty to find valid exercise IDs.',
+    description: 'Search FormArc’s 744-exercise library by keyword, equipment, body part, category, or difficulty to find valid exercise IDs.',
     inputSchema: {
       type: 'object',
       properties: {

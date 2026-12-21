@@ -460,6 +460,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setActiveState(null)
   }, [])
 
+  const deleteAllData = useCallback(async (): Promise<boolean> => {
+    if (!stateRef.current.user) return false
+    try {
+      // Include items this device has not downloaded yet.
+      const remote = await syncApi.pull()
+      const { settings: cur, sessions: localSessions, customPlans: localPlans, deletions: localDel } = stateRef.current
+      const now = Date.now()
+      const removed: SyncDeletions = { sessions: {}, plans: {} }
+      for (const s of [...remote.sessions, ...localSessions]) removed.sessions[s.id] = Math.max(now, s.endedAt)
+      for (const p of [...remote.customPlans, ...localPlans]) removed.plans[p.id] = Math.max(now, p.updatedAt)
+      const fresh: Settings = { ...DEFAULT_SETTINGS, lang: cur.lang, theme: cur.theme, updatedAt: now }
+      await syncApi.pushAll({ sessions: [], customPlans: [], settings: fresh, deletions: removed })
+      setSessions([])
+      setCustomPlans([])
+      setDeletions({
+        sessions: { ...localDel.sessions, ...removed.sessions },
+        plans: { ...localDel.plans, ...removed.plans },
+      })
+      setSettings(fresh)
+      setActiveState(null)
+      setSyncStatus('synced')
+      setSyncError(null)
+      setLastSyncedAt(now)
+      return true
+    } catch (err) {
+      handleSyncError(err)
+      return false
+    }
+  }, [handleSyncError])
+
   const value = useMemo<Store>(
     () => ({
       user,
@@ -484,6 +514,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       syncNow,
       importData,
       resetAll,
+      deleteAllData,
     }),
     [
       user,
@@ -507,6 +538,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       syncNow,
       importData,
       resetAll,
+      deleteAllData,
     ],
   )
 
