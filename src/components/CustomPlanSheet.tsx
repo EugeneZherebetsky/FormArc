@@ -19,6 +19,7 @@ import { useStore } from '../lib/store'
 import { BAND_LEVELS, convertWeight } from '../lib/types'
 import type { BandLevel, CustomPlan, CustomPlanItem, ExerciseId, WeightUnit, WorkoutId } from '../lib/types'
 import { Icon } from './Icon'
+import { NumberInput } from './NumberInput'
 import { Sheet } from './ui'
 
 const WEIGHTED_EQUIPMENT = new Set([
@@ -69,6 +70,9 @@ function defaultItemFor(exerciseId: ExerciseId): CustomPlanItem {
   }
 }
 
+const withOrderedReps = (item: CustomPlanItem): CustomPlanItem =>
+  item.repMax < item.repMin ? { ...item, repMax: item.repMin } : item
+
 const REST_OPTIONS = [0, 30, 45, 60, 90]
 const PICKER_PAGE = 40
 
@@ -117,14 +121,11 @@ export function CustomPlanSheet({
   const addExercise = (exerciseId: ExerciseId) => setItems((list) => [...list, defaultItemFor(exerciseId)])
 
   const updateItem = (index: number, patch: Partial<CustomPlanItem>) =>
-    setItems((list) =>
-      list.map((item, i) => {
-        if (i !== index) return item
-        const next = { ...item, ...patch }
-        if (next.repMax < next.repMin) next.repMax = next.repMin
-        return next
-      }),
-    )
+    setItems((list) => list.map((item, i) => (i === index ? { ...item, ...patch } : item)))
+
+  /** Runs when a reps field is left, not on each keystroke, so a half-typed number can't move the other end. */
+  const orderReps = (index: number) =>
+    setItems((list) => list.map((item, i) => (i === index ? withOrderedReps(item) : item)))
 
   const moveItem = (index: number, dir: -1 | 1) =>
     setItems((list) => {
@@ -143,7 +144,7 @@ export function CustomPlanSheet({
       id: initial?.id ?? crypto.randomUUID(),
       name: name.trim() || t('Custom Workout', 'Своя тренировка'),
       notes: notes.trim() || undefined,
-      items,
+      items: items.map(withOrderedReps),
       createdAt: initial?.createdAt ?? now,
       updatedAt: now,
     }
@@ -255,38 +256,40 @@ export function CustomPlanSheet({
                     <img className="thumb" src={exerciseThumb(item.exerciseId)} alt="" loading="lazy" />
                     <div className="grow">
                       <div style={{ fontWeight: 700, lineHeight: 1.25 }}>{ex.name}</div>
-                      <div className="tiny muted">{localizeGroup(ex.group, lang, ex.group, '').title}</div>
-                    </div>
-                    <div className="row" style={{ gap: 2 }}>
-                      <button
-                        type="button"
-                        className="btn btn-quiet btn-icon"
-                        style={{ ['--h' as string]: '34px' }}
-                        disabled={i === 0}
-                        onClick={() => moveItem(i, -1)}
-                        aria-label={t('Move up', 'Выше')}
-                      >
-                        <Icon name="up" />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-quiet btn-icon"
-                        style={{ ['--h' as string]: '34px' }}
-                        disabled={i === items.length - 1}
-                        onClick={() => moveItem(i, 1)}
-                        aria-label={t('Move down', 'Ниже')}
-                      >
-                        <Icon name="down" />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-quiet btn-icon"
-                        style={{ ['--h' as string]: '34px', color: 'var(--danger)' }}
-                        onClick={() => removeItem(i)}
-                        aria-label={t('Remove exercise', 'Удалить упражнение')}
-                      >
-                        <Icon name="trash" />
-                      </button>
+                      <div className="row between">
+                        <div className="tiny muted">{localizeGroup(ex.group, lang, ex.group, '').title}</div>
+                        <div className="row" style={{ gap: 2 }}>
+                          <button
+                            type="button"
+                            className="btn btn-quiet btn-icon"
+                            style={{ ['--h' as string]: '34px' }}
+                            disabled={i === 0}
+                            onClick={() => moveItem(i, -1)}
+                            aria-label={t('Move up', 'Выше')}
+                          >
+                            <Icon name="up" />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-quiet btn-icon"
+                            style={{ ['--h' as string]: '34px' }}
+                            disabled={i === items.length - 1}
+                            onClick={() => moveItem(i, 1)}
+                            aria-label={t('Move down', 'Ниже')}
+                          >
+                            <Icon name="down" />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-quiet btn-icon"
+                            style={{ ['--h' as string]: '34px', color: 'var(--danger)' }}
+                            onClick={() => removeItem(i)}
+                            aria-label={t('Remove exercise', 'Удалить упражнение')}
+                          >
+                            <Icon name="trash" />
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
 
@@ -305,7 +308,7 @@ export function CustomPlanSheet({
                         ))}
                       </select>
                     </label>
-                    <label className="plan-ctrl">
+                    <div className="plan-ctrl">
                       <span className="row between" style={{ gap: 4 }}>
                         <span>{item.timed ? t('Hold (s)', 'Сек.') : t('Reps', 'Повторы')}</span>
                         <button
@@ -333,27 +336,27 @@ export function CustomPlanSheet({
                         </button>
                       </span>
                       <div className="row" style={{ gap: 4 }}>
-                        <input
-                          type="number"
+                        <NumberInput
                           min={1}
                           max={item.timed ? 600 : 100}
                           className="input num"
                           aria-label={item.timed ? t('Minimum seconds', 'Минимум секунд') : t('Minimum reps', 'Минимум повторов')}
                           value={item.repMin}
-                          onChange={(e) => updateItem(i, { repMin: Math.max(1, Number(e.target.value) || 1) })}
+                          onChange={(repMin) => updateItem(i, { repMin })}
+                          onBlur={() => orderReps(i)}
                         />
                         <span className="muted">–</span>
-                        <input
-                          type="number"
-                          min={item.repMin}
+                        <NumberInput
+                          min={1}
                           max={item.timed ? 600 : 100}
                           className="input num"
                           aria-label={item.timed ? t('Maximum seconds', 'Максимум секунд') : t('Maximum reps', 'Максимум повторов')}
                           value={item.repMax}
-                          onChange={(e) => updateItem(i, { repMax: Math.max(item.repMin, Number(e.target.value) || item.repMin) })}
+                          onChange={(repMax) => updateItem(i, { repMax })}
+                          onBlur={() => orderReps(i)}
                         />
                       </div>
-                    </label>
+                    </div>
                     <label className="plan-ctrl">
                       <span>{t('Per', 'Режим')}</span>
                       <select
@@ -413,7 +416,7 @@ export function CustomPlanSheet({
                       <span className="tiny muted">{t('No external load', 'Без отягощения')}</span>
                     ) : loadType === 'band' ? (
                       <select
-                        className="input grow"
+                        className="input plan-load"
                         style={{ padding: '6px 10px', fontSize: '0.85rem', borderRadius: 10 }}
                         aria-label={t('Band resistance', 'Жёсткость ленты')}
                         value={item.band ?? ex.band}
@@ -426,17 +429,16 @@ export function CustomPlanSheet({
                         ))}
                       </select>
                     ) : (
-                      <div className="row grow" style={{ gap: 6 }}>
-                        <input
-                          type="number"
+                      <div className="row plan-load" style={{ gap: 6 }}>
+                        <NumberInput
+                          decimal
                           min={0.5}
                           max={1000}
-                          step={0.5}
                           className="input num grow"
                           style={{ padding: '6px 10px', fontSize: '0.85rem', borderRadius: 10 }}
                           aria-label={t('Target weight', 'Целевой вес')}
                           value={item.weight ?? 10}
-                          onChange={(e) => updateItem(i, { weight: Math.max(0.5, Number(e.target.value) || 0.5) })}
+                          onChange={(weight) => updateItem(i, { weight, weightUnit: unit })}
                         />
                         <select
                           className="input"

@@ -4,6 +4,7 @@ import { COOL_DOWN_RU, SAFETY_RU, WARM_UP_RU } from '../data/exercises.ru'
 import { COOL_DOWN, SAFETY, WARM_UP, toBlocks } from '../data/program'
 import { ExerciseSheet } from '../components/ExerciseSheet'
 import { Icon } from '../components/Icon'
+import { NumberInput } from '../components/NumberInput'
 import { BandPicker, Stepper, Switch } from '../components/ui'
 import {
   anchorNoteL,
@@ -653,17 +654,17 @@ function MainStep({
               <Icon name="minus" />
             </button>
             <div className="row" style={{ gap: 6 }}>
-              <input
-                type="number"
+              <NumberInput
+                key={`${st.ex}-${st.set}`}
+                decimal
                 id="weight-input"
                 min={0.5}
                 max={1000}
-                step={0.5}
-                className="input num"
+                className="input input-lg num"
                 style={{ width: 92, textAlign: 'center', fontSize: '1.35rem', fontWeight: 800, padding: '6px 8px' }}
                 aria-label={t('Weight value', 'Вес')}
                 value={set.weight ?? 10}
-                onChange={(e) => onField({ loadType: 'weight', weight: Math.max(0.5, Number(e.target.value) || 0.5), weightUnit })}
+                onChange={(weight) => onField({ loadType: 'weight', weight, weightUnit })}
               />
               <button
                 type="button"
