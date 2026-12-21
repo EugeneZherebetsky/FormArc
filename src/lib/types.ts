@@ -140,6 +140,8 @@ export interface Settings {
   /** User's IANA time zone (e.g. "America/Los_Angeles", "Europe/Budapest") for calendar-date matching. */
   timeZone?: string
   showSafetyCheck: boolean
+  /** When the settings were last changed (ms). Sync keeps the newer copy. */
+  updatedAt?: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {

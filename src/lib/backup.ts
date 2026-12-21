@@ -175,6 +175,7 @@ export function cleanSettings(v: unknown): Settings {
       }
     }
   }
+  if (isNum(v.updatedAt) && v.updatedAt > 0) out.updatedAt = v.updatedAt
   if (typeof v.timeZone === 'string' && v.timeZone.trim()) {
     try {
       Intl.DateTimeFormat(undefined, { timeZone: v.timeZone.trim() })

@@ -649,6 +649,8 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
     }
     schedule[date] = entry
     settings.schedule = schedule
+    // Clients keep whichever settings copy has the newer change time.
+    settings.updatedAt = Date.now()
 
     await db
       .prepare(
@@ -680,6 +682,8 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
     const existed = Object.prototype.hasOwnProperty.call(schedule, date)
     delete schedule[date]
     settings.schedule = schedule
+    // Clients keep whichever settings copy has the newer change time.
+    settings.updatedAt = Date.now()
 
     await db
       .prepare(

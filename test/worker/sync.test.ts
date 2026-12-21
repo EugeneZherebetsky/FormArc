@@ -96,9 +96,28 @@ describe('sync', () => {
     }
     expect((await call(env, '/api/plans', { method: 'POST', cookie, body: plan('p10') })).status).toBe(400)
     const pushed = await call(env, '/api/sync/push', { method: 'POST', cookie, body: { customPlans: [plan('p11')] } })
-    expect(pushed.status).toBe(400)
+    expect(pushed.status).toBe(200)
+    expect(((await pushed.json()) as { skippedPlans: string[] }).skippedPlans).toEqual(['p11'])
+    expect((await pull(env, cookie)).customPlans).toHaveLength(10)
     // Updating an existing plan is still allowed at the cap.
     expect((await call(env, '/api/plans', { method: 'POST', cookie, body: plan('p0', 'Renamed') })).status).toBe(200)
+  })
+
+  it('saves workouts and settings even when a plan in the same push is over the limit', async () => {
+    const env = makeEnv()
+    const { cookie } = await register(env, 'alice')
+    await call(env, '/api/sync/push', { method: 'POST', cookie, body: { customPlans: Array.from({ length: 10 }, (_, i) => plan(`p${i}`)) } })
+    const res = await call(env, '/api/sync/push', {
+      method: 'POST',
+      cookie,
+      body: { sessions: [session('s1')], customPlans: [plan('extra', 'Extra', 9_000), plan('p0', 'Renamed', 9_000)], settings: { units: 'lb' } },
+    })
+    expect(res.status).toBe(200)
+    const data = await pull(env, cookie)
+    expect(data.sessions.map((s) => s.id)).toEqual(['s1'])
+    expect(data.settings).toEqual({ units: 'lb' })
+    expect(data.customPlans.find((p) => p.id === 'p0')?.name).toBe('Renamed')
+    expect(data.customPlans.some((p) => p.id === 'extra')).toBe(false)
   })
 
   it('rejects malformed payloads', async () => {
