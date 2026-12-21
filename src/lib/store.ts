@@ -26,7 +26,7 @@ export interface Store {
   importData: (data: unknown) => { imported: number; dropped: number }
   /** Clears this device only. Synced data returns at the next sync. */
   resetAll: () => void
-  /** Deletes the account's workouts, plans, schedule and settings on the server and here. */
+  /** Deletes the account's workouts, plans and schedule and resets settings, except language and theme. */
   deleteAllData: () => Promise<boolean>
 }
 

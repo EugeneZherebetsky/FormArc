@@ -527,8 +527,8 @@ export function SettingsView({ onToast }: { onToast: (msg: string) => void }) {
                   if (
                     window.confirm(
                       t(
-                        'Permanently delete all workouts, custom plans, schedule and settings from your account and every synced device? This cannot be undone.',
-                        'Навсегда удалить все тренировки, планы, расписание и настройки из аккаунта и со всех устройств? Это нельзя отменить.',
+                        'Permanently delete all workouts, custom plans and your schedule, and reset settings, in your account and on every synced device? Only your language and theme are kept. This cannot be undone.',
+                        'Навсегда удалить все тренировки, планы и расписание и сбросить настройки в аккаунте и на всех устройствах? Сохранятся только язык и тема. Это нельзя отменить.',
                       ),
                     )
                   ) {
