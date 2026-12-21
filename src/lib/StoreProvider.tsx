@@ -5,10 +5,19 @@ import { todayISO } from './progress'
 import { StoreContext, readJSON, storageKeys } from './store'
 import type { Store } from './store'
 import type { ActiveSession } from './session'
-import { ApiError, mergeSettings, syncApi } from './sync'
+import { ApiError, countRejected, mergeSettings, syncApi } from './sync'
 import type { SyncDeletions } from './sync'
 import { DEFAULT_SETTINGS } from './types'
 import type { AuthUser, CustomPlan, Session, Settings, SyncStatus } from './types'
+
+/** A change time that is newer than the copy being replaced, even when this device's clock runs slow. */
+function changeTime(previous: number | undefined): number {
+  return Math.max(Date.now(), (previous ?? 0) + 1)
+}
+
+function notSavedMessage(count: number): string {
+  return `Everything else synced, but the server could not save ${count} item${count === 1 ? '' : 's'}. They are still on this device; export a backup to keep them safe.`
+}
 
 function planLimitMessage(skipped: number): string {
   return `Everything else synced, but ${skipped} custom plan${skipped === 1 ? ' was' : 's were'} not saved to the server: the limit is 10. Delete a plan, then sync again.`
@@ -196,6 +205,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setSettings(mergedSettings)
 
         let skippedPlans = 0
+        let notSaved = 0
         const hasDelToPush = Object.keys(pushDelSessions).length > 0 || Object.keys(pushDelPlans).length > 0
         if (localOnlySessions.length > 0 || filteredPlansToPush.length > 0 || hasDelToPush || pushSettings) {
           const pushed = await syncApi.pushAll({
@@ -205,12 +215,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ...(hasDelToPush ? { deletions: { sessions: pushDelSessions, plans: pushDelPlans } } : {}),
           })
           skippedPlans = pushed.skippedPlans?.length ?? 0
+          notSaved = countRejected(pushed.rejected)
         }
 
         setSyncStatus('synced')
         setLastSyncedAt(Date.now())
         if (skippedPlans > 0) {
           const message = planLimitMessage(skippedPlans)
+          setSyncError(message)
+          return { ok: true, message }
+        }
+        if (notSaved > 0) {
+          const message = notSavedMessage(notSaved)
           setSyncError(message)
           return { ok: true, message }
         }
@@ -352,20 +368,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (fn: () => Promise<unknown>) => {
       if (!stateRef.current.user) return
       void fn()
-        .then(() => {
+        .then((res) => {
+          // Another device saved a newer version: download it instead of keeping this one.
+          if (res && typeof res === 'object' && 'applied' in res && res.applied === false) {
+            void syncNow()
+            return
+          }
           setSyncStatus('synced')
           setLastSyncedAt(Date.now())
           setSyncError(null)
         })
         .catch(handleSyncError)
     },
-    [handleSyncError],
+    [handleSyncError, syncNow],
   )
 
   const updateSettings = useCallback(
     (patch: Partial<Settings>) => {
       setSettings((s) => {
-        const next = { ...s, ...patch, updatedAt: Date.now() }
+        const next = { ...s, ...patch, updatedAt: changeTime(s.updatedAt) }
         runRemote(() => syncApi.saveSettings(next))
         return next
       })
@@ -384,7 +405,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       })
       setSettings((cur) => {
         if (cur.programStart) return cur
-        const next = { ...cur, programStart: todayISO(new Date(s.startedAt)), updatedAt: Date.now() }
+        const next = { ...cur, programStart: todayISO(new Date(s.startedAt)), updatedAt: changeTime(cur.updatedAt) }
         runRemote(() => syncApi.saveSettings(next))
         return next
       })
@@ -404,8 +425,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   )
 
   const savePlan = useCallback(
-    (p: CustomPlan) => {
-      const existing = stateRef.current.customPlans.some((x) => x.id === p.id)
+    (plan: CustomPlan) => {
+      const existing = stateRef.current.customPlans.find((x) => x.id === plan.id)
+      const p = existing ? { ...plan, updatedAt: changeTime(existing.updatedAt) } : plan
       if (!existing && stateRef.current.customPlans.length >= 10) return
       setCustomPlans((list) => [...list.filter((x) => x.id !== p.id), p].sort((a, b) => b.updatedAt - a.updatedAt))
       setDeletions((d) => {
@@ -421,7 +443,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const deletePlan = useCallback(
     (id: string) => {
-      const ts = Date.now()
+      const ts = changeTime(stateRef.current.customPlans.find((x) => x.id === id)?.updatedAt)
       setCustomPlans((list) => list.filter((x) => x.id !== id))
       setDeletions((d) => ({ ...d, plans: { ...d.plans, [id]: ts } }))
       runRemote(() => syncApi.deletePlan(id))
@@ -433,18 +455,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (data: unknown) => {
       const backup = parseBackup(data)
       setSessions(backup.sessions)
-      if (backup.customPlans.length > 0) setCustomPlans(backup.customPlans)
-      // Restoring a backup is a change made now, whatever time the file carries.
+      // Restoring a backup is a change made now, whatever times the file carries.
+      const importedPlans = backup.customPlans.map((p) => ({ ...p, updatedAt: Date.now() }))
+      if (importedPlans.length > 0) setCustomPlans(importedPlans)
       const importedSettings = backup.settings ? { ...backup.settings, updatedAt: Date.now() } : null
       if (importedSettings) setSettings(importedSettings)
       runRemote(() =>
         syncApi.pushAll({
           sessions: backup.sessions,
-          customPlans: backup.customPlans.length > 0 ? backup.customPlans : stateRef.current.customPlans,
+          customPlans: importedPlans.length > 0 ? importedPlans : stateRef.current.customPlans,
           settings: importedSettings ?? stateRef.current.settings,
         }).then((res) => {
           const skipped = res.skippedPlans?.length ?? 0
           if (skipped > 0) throw new ApiError(400, planLimitMessage(skipped))
+          const notSaved = countRejected(res.rejected)
+          if (notSaved > 0) throw new ApiError(400, notSavedMessage(notSaved))
         }),
       )
       return { imported: backup.sessions.length, dropped: backup.dropped }

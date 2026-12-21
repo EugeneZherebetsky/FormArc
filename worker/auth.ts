@@ -1,6 +1,7 @@
 // Accounts and sessions: password and Google sign-in, cookies, rate limiting.
 import { hashPassword, pkceChallenge, randomHex, safeEqual, sha256Hex, toBase64Url } from './crypto'
 import { json, readCookie, redirectWithCookies } from './http'
+import type { GoogleProfile } from './googleIdToken'
 import type { ApiContext, Env, PublicUser, UserRow } from './types'
 
 export const COOKIE_NAME = 'bandfit_session'
@@ -8,6 +9,9 @@ export const COOKIE_NAME = 'bandfit_session'
 export const OAUTH_COOKIE_NAME = 'bandfit_oauth_state'
 
 export const SESSION_TTL_SEC = 60 * 60 * 24 * 90 // 90 days
+
+/** A mobile session used with less than this left is extended, so people who keep using the app stay signed in. */
+export const MOBILE_RENEW_BELOW_SEC = 60 * 60 * 24 * 60 // 60 days
 
 export const MIN_PASSWORD_LENGTH = 8
 
@@ -70,21 +74,7 @@ export async function uniqueUsernameForGoogle(db: D1Database, email?: string, na
   return `user_${randomHex(6)}`
 }
 
-export async function getAuthenticatedUser(request: Request, db: D1Database): Promise<PublicUser | null> {
-  const token = readCookie(request, COOKIE_NAME)
-  if (!token) return null
-  const tokenHash = await sha256Hex(token)
-  const now = Date.now()
-  const row = await db
-    .prepare(
-      `SELECT u.id, u.username, u.display_name, u.email, u.google_sub
-       FROM auth_sessions s
-       JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = ?1 AND s.expires_at > ?2`,
-    )
-    .bind(tokenHash, now)
-    .first<{ id: string; username: string; display_name: string; email: string | null; google_sub: string | null }>()
-  if (!row) return null
+export function toPublicUser(row: Pick<UserRow, 'id' | 'username' | 'display_name' | 'email' | 'google_sub'>): PublicUser {
   return {
     id: row.id,
     username: row.username,
@@ -92,6 +82,62 @@ export async function getAuthenticatedUser(request: Request, db: D1Database): Pr
     ...(row.email ? { email: row.email } : {}),
     hasGoogle: Boolean(row.google_sub),
   }
+}
+
+/** The token in "Authorization: Bearer <token>", or null when the request does not use bearer sign-in. */
+export function readBearerToken(request: Request): string | null {
+  const match = /^Bearer(?:\s+(.*))?$/i.exec(request.headers.get('authorization')?.trim() ?? '')
+  return match ? (match[1] ?? '').trim() : null
+}
+
+/** The signed-in user, from the mobile app's bearer token or the website's cookie. */
+export async function getAuthenticatedUser(request: Request, db: D1Database): Promise<PublicUser | null> {
+  const bearer = readBearerToken(request)
+  const token = bearer ?? readCookie(request, COOKIE_NAME)
+  if (!token) return null
+  const tokenHash = await sha256Hex(token)
+  const now = Date.now()
+  const row = await db
+    .prepare(
+      `SELECT u.id, u.username, u.display_name, u.email, u.google_sub, s.expires_at
+       FROM auth_sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = ?1 AND s.expires_at > ?2`,
+    )
+    .bind(tokenHash, now)
+    .first<UserRow & { expires_at: number }>()
+  if (!row) return null
+  if (bearer && row.expires_at - now < MOBILE_RENEW_BELOW_SEC * 1000) {
+    await db
+      .prepare('UPDATE auth_sessions SET expires_at = ?1 WHERE token_hash = ?2')
+      .bind(now + SESSION_TTL_SEC * 1000, tokenHash)
+      .run()
+  }
+  return toPublicUser(row)
+}
+
+/** The parts of a Google profile stored on an account. */
+export function googleIdentity(profile: GoogleProfile): { sub: string; email: string | null; name: string | null } {
+  return {
+    sub: profile.sub,
+    email: profile.email && profile.email_verified !== false ? profile.email.trim().toLowerCase() : null,
+    name: typeof profile.name === 'string' && profile.name.trim() ? profile.name.trim().slice(0, 40) : null,
+  }
+}
+
+/** Creates an account for a Google profile and returns its id. */
+export async function createGoogleUser(db: D1Database, profile: GoogleProfile, now: number): Promise<string> {
+  const { sub, email, name } = googleIdentity(profile)
+  const userId = crypto.randomUUID()
+  const username = await uniqueUsernameForGoogle(db, email ?? undefined, name ?? undefined)
+  const displayName = name ?? (email ? email.split('@')[0].slice(0, 40) : username)
+  await db
+    .prepare(
+      'INSERT INTO users (id, username, display_name, password_hash, password_salt, google_sub, email, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)',
+    )
+    .bind(userId, username, displayName, '', '', sub, email, now)
+    .run()
+  return userId
 }
 
 /** True when this client IP has made too many sign-in attempts recently (Cloudflare rate limiting binding). */
@@ -140,6 +186,32 @@ export function normalizeUsername(raw: unknown): string | null {
   const u = raw.trim().toLowerCase()
   if (!/^[a-z0-9][a-z0-9_-]{2,23}$/.test(u)) return null
   return u
+}
+
+/** Checks the username and password in the request body. Returns the account, or the error response to send. */
+export async function checkPasswordLogin(ctx: ApiContext): Promise<UserRow | Response> {
+  const { request, env, db, now } = ctx
+  if (await ipRateLimited(request, env, 'login')) return tooManyAttempts(60)
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+  const username = normalizeUsername(body?.username)
+  const password = typeof body?.password === 'string' ? body.password : ''
+  if (!username || !password) {
+    return json({ error: 'Invalid username or password.' }, 401)
+  }
+
+  const lockedFor = await loginLockSeconds(db, username, now)
+  if (lockedFor > 0) return tooManyAttempts(lockedFor)
+
+  const row = await db.prepare('SELECT * FROM users WHERE username = ?1').bind(username).first<UserRow>()
+  const hasPassword = Boolean(row?.password_hash && row?.password_salt)
+  // Always hash, even for unknown users, so response time does not reveal which usernames exist.
+  const computed = await hashPassword(password, hasPassword ? row!.password_salt : DUMMY_SALT)
+  if (!row || !hasPassword || !safeEqual(computed, row.password_hash)) {
+    await recordLoginFailure(db, username, now)
+    return json({ error: 'Invalid username or password.' }, 401)
+  }
+  await db.prepare('DELETE FROM login_failures WHERE username = ?1').bind(username).run()
+  return row
 }
 
 /** Sign-up, sign-in (password and Google), sign-out and /me. Returns null when no route matches. */
@@ -224,19 +296,12 @@ export async function handleAuthRoutes(ctx: ApiContext): Promise<Response | null
     if (!profileRes.ok) {
       return redirectWithCookies('/?auth_error=google_profile_failed', [clearOAuth])
     }
-    const profile = (await profileRes.json().catch(() => null)) as {
-      sub?: string
-      email?: string
-      email_verified?: boolean
-      name?: string
-    } | null
+    const profile = (await profileRes.json().catch(() => null)) as GoogleProfile | null
     if (!profile?.sub) {
       return redirectWithCookies('/?auth_error=google_profile_failed', [clearOAuth])
     }
 
-    const googleSub = profile.sub
-    const verifiedEmail = profile.email && profile.email_verified !== false ? profile.email.trim().toLowerCase() : null
-    const googleName = typeof profile.name === 'string' && profile.name.trim() ? profile.name.trim().slice(0, 40) : null
+    const { sub: googleSub, email: verifiedEmail } = googleIdentity(profile)
 
     const existingGoogleUser = await db
       .prepare('SELECT * FROM users WHERE google_sub = ?1')
@@ -265,18 +330,7 @@ export async function handleAuthRoutes(ctx: ApiContext): Promise<Response | null
       return redirectWithCookies('/?auth=google_linked', [clearOAuth])
     }
 
-    // Create a new user for this Google account
-    const userId = crypto.randomUUID()
-    const username = await uniqueUsernameForGoogle(db, verifiedEmail ?? undefined, googleName ?? undefined)
-    const displayName = googleName ?? (verifiedEmail ? verifiedEmail.split('@')[0].slice(0, 40) : username)
-
-    await db
-      .prepare(
-        'INSERT INTO users (id, username, display_name, password_hash, password_salt, google_sub, email, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)',
-      )
-      .bind(userId, username, displayName, '', '', googleSub, verifiedEmail, now)
-      .run()
-
+    const userId = await createGoogleUser(db, profile, now)
     const token = await createAuthSession(db, userId, now)
     return redirectWithCookies('/?auth=google_created', [clearOAuth, sessionCookie(request, token, SESSION_TTL_SEC)])
   }
@@ -322,45 +376,14 @@ export async function handleAuthRoutes(ctx: ApiContext): Promise<Response | null
   }
 
   if (path === '/api/auth/login' && method === 'POST') {
-    if (await ipRateLimited(request, env, 'login')) return tooManyAttempts(60)
-    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
-    const username = normalizeUsername(body?.username)
-    const password = typeof body?.password === 'string' ? body.password : ''
-    if (!username || !password) {
-      return json({ error: 'Invalid username or password.' }, 401)
-    }
-
-    const lockedFor = await loginLockSeconds(db, username, now)
-    if (lockedFor > 0) return tooManyAttempts(lockedFor)
-
-    const row = await db.prepare('SELECT * FROM users WHERE username = ?1').bind(username).first<UserRow>()
-    const hasPassword = Boolean(row?.password_hash && row?.password_salt)
-    // Always hash, even for unknown users, so response time does not reveal which usernames exist.
-    const computed = await hashPassword(password, hasPassword ? row!.password_salt : DUMMY_SALT)
-    if (!row || !hasPassword || !safeEqual(computed, row.password_hash)) {
-      await recordLoginFailure(db, username, now)
-      return json({ error: 'Invalid username or password.' }, 401)
-    }
-    await db.prepare('DELETE FROM login_failures WHERE username = ?1').bind(username).run()
-
+    const row = await checkPasswordLogin(ctx)
+    if (row instanceof Response) return row
     const token = await createAuthSession(db, row.id, now)
-    return json(
-      {
-        user: {
-          id: row.id,
-          username: row.username,
-          displayName: row.display_name,
-          ...(row.email ? { email: row.email } : {}),
-          hasGoogle: Boolean(row.google_sub),
-        },
-      },
-      200,
-      { 'set-cookie': sessionCookie(request, token, SESSION_TTL_SEC) },
-    )
+    return json({ user: toPublicUser(row) }, 200, { 'set-cookie': sessionCookie(request, token, SESSION_TTL_SEC) })
   }
 
   if (path === '/api/auth/logout' && method === 'POST') {
-    const token = readCookie(request, COOKIE_NAME)
+    const token = readBearerToken(request) ?? readCookie(request, COOKIE_NAME)
     if (token) {
       const tokenHash = await sha256Hex(token)
       await db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?1').bind(tokenHash).run()

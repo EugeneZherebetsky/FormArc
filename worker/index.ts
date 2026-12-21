@@ -5,6 +5,7 @@ import { sha256Hex } from './crypto'
 import { handleDataRoutes } from './data'
 import { json } from './http'
 import { handleLegacyRoutes } from './legacy'
+import { handleMobileAuthRoutes } from './mobileAuth'
 import { ensureSchema } from './schema'
 import { handleTokenRoutes } from './tokens'
 import type { ApiContext, Env, UserApiContext } from './types'
@@ -29,7 +30,7 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
   const now = Date.now()
 
   const ctx: ApiContext = { request, env, db, url, path, method, now, googleEnabled }
-  const authResponse = await handleAuthRoutes(ctx)
+  const authResponse = (await handleAuthRoutes(ctx)) ?? (await handleMobileAuthRoutes(ctx))
   if (authResponse) return authResponse
 
   const user = await getAuthenticatedUser(request, db)

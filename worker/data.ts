@@ -1,5 +1,6 @@
 // Per-user workout data: row mapping, validation, upserts and the data routes.
 import { json } from './http'
+import { validatePlanBody, validateSessionBody, validateSettingsBody } from './validate'
 import type { DeletionRow, PlanRow, SessionRow, SettingsRow, UserApiContext } from './types'
 
 export function rowToSession(r: SessionRow) {
@@ -29,25 +30,6 @@ export function rowToPlan(r: PlanRow) {
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }
-}
-
-export function validateSessionBody(body: unknown): Record<string, unknown> | null {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return null
-  const s = body as Record<string, unknown>
-  if (typeof s.id !== 'string' || !s.id) return null
-  if (s.workout !== 'A' && s.workout !== 'B' && s.workout !== 'Custom') return null
-  if (typeof s.startedAt !== 'number' || typeof s.endedAt !== 'number' || typeof s.durationSec !== 'number') return null
-  if (typeof s.week !== 'number' || !Array.isArray(s.exercises) || s.exercises.length === 0) return null
-  return s
-}
-
-export function validatePlanBody(body: unknown): Record<string, unknown> | null {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return null
-  const p = body as Record<string, unknown>
-  if (typeof p.id !== 'string' || !p.id) return null
-  if (typeof p.name !== 'string' || !p.name.trim()) return null
-  if (!Array.isArray(p.items) || p.items.length === 0) return null
-  return p
 }
 
 export function upsertSessionStmt(db: D1Database, userId: string, s: Record<string, unknown>, now: number) {
@@ -92,6 +74,15 @@ export function upsertSessionStmt(db: D1Database, userId: string, s: Record<stri
     )
 }
 
+/**
+ * When an item was last changed, for "newest change wins". A device whose clock runs fast must not
+ * win over every later change, so times in the future count as now.
+ */
+function changeTime(updatedAt: unknown, now: number): number {
+  return typeof updatedAt === 'number' ? Math.min(updatedAt, now) : now
+}
+
+/** Saves a plan unless the stored copy is newer; then the statement changes 0 rows. */
 export function upsertPlanStmt(db: D1Database, userId: string, p: Record<string, unknown>, now: number) {
   return db
     .prepare(
@@ -102,7 +93,8 @@ export function upsertPlanStmt(db: D1Database, userId: string, p: Record<string,
         notes = excluded.notes,
         items_json = excluded.items_json,
         updated_at = excluded.updated_at
-      WHERE custom_plans.user_id = excluded.user_id`,
+      WHERE custom_plans.user_id = excluded.user_id
+        AND excluded.updated_at >= MIN(custom_plans.updated_at, ?8)`,
     )
     .bind(
       p.id,
@@ -111,7 +103,8 @@ export function upsertPlanStmt(db: D1Database, userId: string, p: Record<string,
       typeof p.notes === 'string' && p.notes.trim() ? p.notes.trim() : null,
       JSON.stringify(p.items),
       typeof p.createdAt === 'number' ? p.createdAt : now,
-      typeof p.updatedAt === 'number' ? p.updatedAt : now,
+      changeTime(p.updatedAt, now),
+      now,
     )
 }
 
@@ -126,16 +119,28 @@ export function upsertDeletionStmt(db: D1Database, userId: string, kind: 'sessio
     .bind(userId, kind, id, deletedAt)
 }
 
+/**
+ * Saves settings unless the stored copy is newer; then the statement changes 0 rows.
+ * Settings without a change time come from older app versions and are always saved.
+ */
 export function upsertSettingsStmt(db: D1Database, userId: string, settings: Record<string, unknown>, now: number) {
+  const stamped = settings.updatedAt === undefined ? settings : { ...settings, updatedAt: changeTime(settings.updatedAt, now) }
   return db
     .prepare(
       `INSERT INTO app_settings (key, value_json, updated_at)
       VALUES (?1, ?2, ?3)
       ON CONFLICT(key) DO UPDATE SET
         value_json = excluded.value_json,
-        updated_at = excluded.updated_at`,
+        updated_at = excluded.updated_at
+      WHERE ?4 >= MIN(COALESCE(json_extract(app_settings.value_json, '$.updatedAt'), 0), ?3)`,
     )
-    .bind(`settings:${userId}`, JSON.stringify(settings), now)
+    .bind(`settings:${userId}`, JSON.stringify(stamped), now, changeTime(settings.updatedAt, now))
+}
+
+/** The id of an item that failed validation, so the app can tell which one it was. */
+function itemId(item: unknown): string {
+  const id = item && typeof item === 'object' ? (item as Record<string, unknown>).id : undefined
+  return typeof id === 'string' ? id.slice(0, 200) : ''
 }
 
 /** Per-user sync, sessions, plans and settings. Returns null when no route matches. */
@@ -172,7 +177,7 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
 
     const [existingDelRes, existingPlansRes] = await Promise.all([
       db.prepare('SELECT kind, id, deleted_at FROM user_deletions WHERE user_id = ?1').bind(userId).all<DeletionRow>(),
-      db.prepare('SELECT id FROM custom_plans WHERE user_id = ?1').bind(userId).all<{ id: string }>(),
+      db.prepare('SELECT id, updated_at FROM custom_plans WHERE user_id = ?1').bind(userId).all<{ id: string; updated_at: number }>(),
     ])
     const delSessions = new Map<string, number>()
     const delPlans = new Map<string, number>()
@@ -180,9 +185,16 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
       if (d.kind === 'session') delSessions.set(d.id, d.deleted_at)
       else if (d.kind === 'plan') delPlans.set(d.id, d.deleted_at)
     }
-    const livePlanIds = new Set((existingPlansRes.results ?? []).map((r) => r.id))
+    const storedPlanTimes = new Map((existingPlansRes.results ?? []).map((r) => [r.id, r.updated_at]))
+    const livePlanIds = new Set(storedPlanTimes.keys())
 
     const stmts: D1PreparedStatement[] = []
+    /** Runs after the batch with the number of rows the statement changed. */
+    const checks = new Map<number, (changes: number) => void>()
+    /** Items that could not be saved: broken, or using an id that belongs to another account. */
+    const rejected = { sessions: [] as string[], plans: [] as string[], settings: false }
+    /** Items left alone because the server already has a newer change. */
+    const stale = { plans: [] as string[], settings: false }
     /** Plans left out because the account already has 10. Everything else in the push is still saved. */
     const skippedPlans: string[] = []
 
@@ -200,6 +212,8 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
       if (del.plans && typeof del.plans === 'object' && !Array.isArray(del.plans)) {
         for (const [id, ts] of Object.entries(del.plans as Record<string, unknown>)) {
           if (typeof ts === 'number' && Number.isFinite(ts)) {
+            // The plan was edited on another device after this deletion.
+            if ((storedPlanTimes.get(id) ?? 0) > ts) continue
             delPlans.set(id, Math.max(delPlans.get(id) ?? 0, ts))
             livePlanIds.delete(id)
             stmts.push(upsertDeletionStmt(db, userId, 'plan', id, ts))
@@ -212,9 +226,15 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
     if (Array.isArray(body.sessions)) {
       for (const item of body.sessions) {
         const s = validateSessionBody(item)
-        if (!s) continue
+        if (!s) {
+          rejected.sessions.push(itemId(item))
+          continue
+        }
         const deletedAt = delSessions.get(s.id as string)
         if (deletedAt !== undefined && deletedAt >= (s.endedAt as number)) continue
+        checks.set(stmts.length, (changes) => {
+          if (changes === 0) rejected.sessions.push(s.id as string)
+        })
         stmts.push(upsertSessionStmt(db, userId, s, now))
         if (deletedAt !== undefined) {
           stmts.push(db.prepare("DELETE FROM user_deletions WHERE user_id = ?1 AND kind = 'session' AND id = ?2").bind(userId, s.id))
@@ -224,9 +244,12 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
     if (Array.isArray(body.customPlans)) {
       for (const item of body.customPlans) {
         const p = validatePlanBody(item)
-        if (!p) continue
+        if (!p) {
+          rejected.plans.push(itemId(item))
+          continue
+        }
         const planId = p.id as string
-        const updatedAt = typeof p.updatedAt === 'number' ? p.updatedAt : now
+        const updatedAt = changeTime(p.updatedAt, now)
         const deletedAt = delPlans.get(planId)
         if (deletedAt !== undefined && deletedAt >= updatedAt) continue
         if (!livePlanIds.has(planId)) {
@@ -236,27 +259,42 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
           }
           livePlanIds.add(planId)
         }
+        checks.set(stmts.length, (changes) => {
+          if (changes === 0) (storedPlanTimes.has(planId) ? stale : rejected).plans.push(planId)
+        })
         stmts.push(upsertPlanStmt(db, userId, p, now))
         if (deletedAt !== undefined) {
           stmts.push(db.prepare("DELETE FROM user_deletions WHERE user_id = ?1 AND kind = 'plan' AND id = ?2").bind(userId, planId))
         }
       }
     }
-    if (body.settings && typeof body.settings === 'object' && !Array.isArray(body.settings)) {
-      stmts.push(upsertSettingsStmt(db, userId, body.settings as Record<string, unknown>, now))
+    if (body.settings !== undefined && body.settings !== null) {
+      const settings = validateSettingsBody(body.settings)
+      if (settings) {
+        checks.set(stmts.length, (changes) => {
+          stale.settings = changes === 0
+        })
+        stmts.push(upsertSettingsStmt(db, userId, settings, now))
+      } else {
+        rejected.settings = true
+      }
     }
-    if (stmts.length > 0) await db.batch(stmts)
-    return json({ ok: true, applied: stmts.length, skippedPlans, serverTime: now })
+    if (stmts.length > 0) {
+      const results = await db.batch(stmts)
+      for (const [i, check] of checks) check(results[i].meta.changes)
+    }
+    return json({ ok: true, applied: stmts.length, skippedPlans, rejected, stale, serverTime: now })
   }
 
   // Sessions CRUD (scoped to userId)
   if (path === '/api/sessions' && method === 'POST') {
     const s = validateSessionBody(await request.json().catch(() => null))
     if (!s) return json({ error: 'Invalid session payload.' }, 400)
-    await db.batch([
+    const [saved] = await db.batch([
       upsertSessionStmt(db, userId, s, now),
       db.prepare("DELETE FROM user_deletions WHERE user_id = ?1 AND kind = 'session' AND id = ?2").bind(userId, s.id),
     ])
+    if (saved.meta.changes === 0) return json({ error: 'This workout belongs to another account.' }, 409)
     return json({ ok: true, id: s.id })
   }
 
@@ -281,11 +319,14 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
     if (!existing && (countRow?.n ?? 0) >= 10) {
       return json({ error: 'You can save up to 10 custom plans.' }, 400)
     }
-    await db.batch([
+    const [saved] = await db.batch([
       upsertPlanStmt(db, userId, p, now),
       db.prepare("DELETE FROM user_deletions WHERE user_id = ?1 AND kind = 'plan' AND id = ?2").bind(userId, p.id),
     ])
-    return json({ ok: true, id: p.id })
+    const applied = saved.meta.changes > 0
+    if (!applied && !existing) return json({ error: 'This plan belongs to another account.' }, 409)
+    // applied is false when another device has saved a newer version.
+    return json({ ok: true, id: p.id, applied })
   }
 
   if (path.startsWith('/api/plans/') && method === 'DELETE') {
@@ -300,10 +341,11 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
 
   // Settings (scoped to userId)
   if (path === '/api/settings' && method === 'PUT') {
-    const body = await request.json().catch(() => null)
-    if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Invalid settings payload.' }, 400)
-    await upsertSettingsStmt(db, userId, body as Record<string, unknown>, now).run()
-    return json({ ok: true })
+    const settings = validateSettingsBody(await request.json().catch(() => null))
+    if (!settings) return json({ error: 'Invalid settings payload.' }, 400)
+    const saved = await upsertSettingsStmt(db, userId, settings, now).run()
+    // applied is false when another device has saved newer settings.
+    return json({ ok: true, applied: saved.meta.changes > 0 })
   }
 
   return null
