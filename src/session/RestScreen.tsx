@@ -46,9 +46,14 @@ export function RestScreen({
     if (remaining === 0) {
       if (settings.sound) sounds.done()
       if (settings.vibration) buzz([250, 100, 250])
-      onSkip()
     }
-  }, [remaining, rest.pausedRemaining, settings.sound, settings.vibration, onSkip])
+  }, [remaining, rest.pausedRemaining, settings.sound, settings.vibration])
+
+  // Stays open at 0:00 while a custom time is being typed, so the typing isn't lost.
+  const finished = remaining === 0 && rest.pausedRemaining === null && typed === null
+  useEffect(() => {
+    if (finished) onSkip()
+  }, [finished, onSkip])
 
   const r = 140
   const c = 2 * Math.PI * r
