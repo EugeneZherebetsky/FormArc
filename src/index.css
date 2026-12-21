@@ -672,6 +672,13 @@ button.list-item:hover {
   box-shadow: 0 0 0 3px hsl(213 78% 54% / 0.15);
 }
 
+/* iOS zooms the page into any focused field smaller than 16px and stays zoomed. */
+@media (pointer: coarse) {
+  .input:not(.input-lg) {
+    font-size: 16px !important;
+  }
+}
+
 textarea.input {
   resize: vertical;
   min-height: 80px;
@@ -1924,6 +1931,11 @@ textarea.input {
   font-size: 0.86rem;
   border-radius: 10px;
   min-width: 0;
+}
+
+/* Wraps under the load switch rather than shrinking until the value can't be seen. */
+.plan-load {
+  flex: 1 1 180px;
 }
 
 .empty {
