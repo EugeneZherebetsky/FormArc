@@ -201,7 +201,7 @@ export function loadCatalogRu(): Promise<Record<string, RepDbRuEntry>> {
   return inflightRu
 }
 
-/** Reactive hook that lazy-loads all 708 bundled RepDB exercises once (and Russian text when needed). */
+/** Reactive hook that lazy-loads all 728 bundled RepDB exercises once (and Russian text when needed). */
 export function useCatalog(): { items: RepDbExercise[]; loading: boolean } {
   const [items, setItems] = useState<RepDbExercise[]>(() => cached ?? [])
   const [loading, setLoading] = useState(() => cached === null)

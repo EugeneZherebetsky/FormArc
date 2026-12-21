@@ -161,7 +161,7 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'search_exercises',
-    description: 'Search FormArc’s 724-exercise library by keyword, equipment, body part, category, or difficulty to find valid exercise IDs.',
+    description: 'Search FormArc’s 744-exercise library by keyword, equipment, body part, category, or difficulty to find valid exercise IDs.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -649,6 +649,8 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
     }
     schedule[date] = entry
     settings.schedule = schedule
+    // Clients keep whichever settings copy has the newer change time.
+    settings.updatedAt = Date.now()
 
     await db
       .prepare(
@@ -680,6 +682,8 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
     const existed = Object.prototype.hasOwnProperty.call(schedule, date)
     delete schedule[date]
     settings.schedule = schedule
+    // Clients keep whichever settings copy has the newer change time.
+    settings.updatedAt = Date.now()
 
     await db
       .prepare(

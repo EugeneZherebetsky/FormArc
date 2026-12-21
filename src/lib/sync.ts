@@ -19,6 +19,16 @@ export interface SyncPullResponse {
   serverTime: number
 }
 
+/**
+ * Picks the settings to keep when a device syncs. The server copy wins unless this device has a
+ * newer change, such as one made while offline.
+ */
+export function mergeSettings(local: Settings, remote: Settings | null): { settings: Settings; localIsNewer: boolean } {
+  if (!remote) return { settings: local, localIsNewer: true }
+  const localIsNewer = (local.updatedAt ?? 0) > (remote.updatedAt ?? 0)
+  return { settings: localIsNewer ? local : remote, localIsNewer }
+}
+
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -69,7 +79,7 @@ export const syncApi = {
   pull: () => req<SyncPullResponse>('/api/sync', { method: 'GET' }),
 
   pushAll: (payload: { sessions: Session[]; customPlans: CustomPlan[]; settings: Settings; deletions?: SyncDeletions }) =>
-    req<{ ok: boolean; applied: number; serverTime: number }>('/api/sync/push', {
+    req<{ ok: boolean; applied: number; skippedPlans?: string[]; serverTime: number }>('/api/sync/push', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

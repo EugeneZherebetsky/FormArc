@@ -36,6 +36,7 @@ export function SettingsView({ onToast }: { onToast: (msg: string) => void }) {
     syncNow,
     importData,
     resetAll,
+    deleteAllData,
   } = useStore()
   const { lang, t } = useI18n()
   const [authModal, setAuthModal] = useState<'login' | 'register' | null>(null)
@@ -508,8 +509,43 @@ export function SettingsView({ onToast }: { onToast: (msg: string) => void }) {
               }
             }}
           >
-            <Icon name="trash" /> {t('Clear local data', 'Очистить локальные данные')}
+            <Icon name="trash" /> {user ? t('Clear this device only', 'Очистить только это устройство') : t('Clear local data', 'Очистить локальные данные')}
           </button>
+          {user && (
+            <>
+              <p className="small muted" style={{ margin: '8px 0' }}>
+                {t(
+                  'Clearing this device keeps your account data, and it comes back at the next sync.',
+                  'При очистке устройства данные аккаунта сохраняются и вернутся при следующей синхронизации.',
+                )}
+              </p>
+              <button
+                type="button"
+                className="btn btn-danger"
+                id="delete-account-data"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      t(
+                        'Permanently delete all workouts, custom plans and your schedule, and reset settings, in your account and on every synced device? Only your language and theme are kept. This cannot be undone.',
+                        'Навсегда удалить все тренировки, планы и расписание и сбросить настройки в аккаунте и на всех устройствах? Сохранятся только язык и тема. Это нельзя отменить.',
+                      ),
+                    )
+                  ) {
+                    void deleteAllData().then((ok) =>
+                      onToast(
+                        ok
+                          ? t('All workout data deleted', 'Все данные тренировок удалены')
+                          : t('Could not delete your data. Nothing was changed on this device.', 'Не удалось удалить данные. На этом устройстве ничего не изменено.'),
+                      ),
+                    )
+                  }
+                }}
+              >
+                <Icon name="trash" /> {t('Delete all my data', 'Удалить все мои данные')}
+              </button>
+            </>
+          )}
         </div>
       </section>
 
@@ -521,8 +557,8 @@ export function SettingsView({ onToast }: { onToast: (msg: string) => void }) {
             RepDB (repdb.co)
           </a>
           {t(
-            ' (Free Tier: 708 exercises, 1,231 flat WebP illustrations, 29 muscle icons, 64 equipment icons, and MET values — 100% self-hosted) alongside 16 unique Full-Body Resistance Band Guide exercises.',
-            ' (бесплатная редакция: 708 упражнений, 1 231 иллюстрация WebP, 29 иконок мышц, 64 иконки оборудования и MET для расчёта калорий — полностью локально) вместе с 16 уникальными базовыми упражнениями с резиновой лентой.',
+            ' (Free Tier: 728 exercises, 1,231 flat WebP illustrations, 29 muscle icons, 64 equipment icons, and MET values — 100% self-hosted) alongside 16 unique Full-Body Resistance Band Guide exercises.',
+            ' (бесплатная редакция: 728 упражнений, 1 231 иллюстрация WebP, 29 иконок мышц, 64 иконки оборудования и MET для расчёта калорий — полностью локально) вместе с 16 уникальными базовыми упражнениями с резиновой лентой.',
           )}
         </p>
       </section>

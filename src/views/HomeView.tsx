@@ -52,7 +52,7 @@ export function HomeView({
   const phase = localizePhase(info.phase, lang)
 
   const streak = weekStreak(sessions, 3, today)
-  const hints = progressHints(sessions, settings)
+  const hints = progressHints(sessions, customPlans)
 
   const todayStr = dateToISO(today)
   const completedDates = new Set(sessions.map((s) => dateToISO(new Date(s.startedAt))))
@@ -222,8 +222,8 @@ export function HomeView({
               <div style={{ fontWeight: 700 }}>{t('Build your own workout day', 'Соберите свою тренировку дня')}</div>
               <p className="small muted">
                 {t(
-                  'Build a routine from 724 exercises (bodyweight, bands, weights & mobility) or start from a preset template.',
-                  'Соберите тренировку из 724 упражнений (свой вес, ленты, веса и мобильность) или начните с готового шаблона.',
+                  'Build a routine from 744 exercises (bodyweight, bands, weights & mobility) or start from a preset template.',
+                  'Соберите тренировку из 744 упражнений (свой вес, ленты, веса и мобильность) или начните с готового шаблона.',
                 )}
               </p>
             </div>
@@ -472,7 +472,7 @@ export function HomeView({
             <p className="small" style={{ marginTop: 2 }}>
               {t('You hit the top of the rep range on every set for ', 'Вы дошли до верха диапазона во всех подходах: ')}
               {hints.slice(0, 3).map((h, i) => (
-                <span key={`${h.workout}-${h.slot.label}`}>
+                <span key={h.exerciseId}>
                   {i > 0 && ', '}
                   <button
                     type="button"

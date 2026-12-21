@@ -183,6 +183,8 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
     const livePlanIds = new Set((existingPlansRes.results ?? []).map((r) => r.id))
 
     const stmts: D1PreparedStatement[] = []
+    /** Plans left out because the account already has 10. Everything else in the push is still saved. */
+    const skippedPlans: string[] = []
 
     if (body.deletions && typeof body.deletions === 'object' && !Array.isArray(body.deletions)) {
       const del = body.deletions as Record<string, unknown>
@@ -229,7 +231,8 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
         if (deletedAt !== undefined && deletedAt >= updatedAt) continue
         if (!livePlanIds.has(planId)) {
           if (livePlanIds.size >= 10) {
-            return json({ error: 'You can save up to 10 custom plans.' }, 400)
+            skippedPlans.push(planId)
+            continue
           }
           livePlanIds.add(planId)
         }
@@ -243,7 +246,7 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
       stmts.push(upsertSettingsStmt(db, userId, body.settings as Record<string, unknown>, now))
     }
     if (stmts.length > 0) await db.batch(stmts)
-    return json({ ok: true, applied: stmts.length, serverTime: now })
+    return json({ ok: true, applied: stmts.length, skippedPlans, serverTime: now })
   }
 
   // Sessions CRUD (scoped to userId)
