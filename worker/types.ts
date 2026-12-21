@@ -6,6 +6,8 @@ export interface Env {
   SYNC_SECRET?: string
   GOOGLE_CLIENT_ID?: string
   GOOGLE_CLIENT_SECRET?: string
+  /** Comma-separated client IDs that Google ID tokens from the mobile app may be issued to. */
+  GOOGLE_MOBILE_CLIENT_IDS?: string
   /** Cloudflare rate limiting binding for sign-in endpoints, keyed by client IP. Optional in local dev. */
   AUTH_RATE_LIMITER?: RateLimit
 }

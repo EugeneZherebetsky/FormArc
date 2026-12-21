@@ -29,6 +29,17 @@ export function mergeSettings(local: Settings, remote: Settings | null): { setti
   return { settings: localIsNewer ? local : remote, localIsNewer }
 }
 
+/** Items in a push that the server could not save. */
+export interface RejectedItems {
+  sessions: string[]
+  plans: string[]
+  settings: boolean
+}
+
+export function countRejected(rejected: RejectedItems | undefined): number {
+  return rejected ? rejected.sessions.length + rejected.plans.length + (rejected.settings ? 1 : 0) : 0
+}
+
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -79,7 +90,7 @@ export const syncApi = {
   pull: () => req<SyncPullResponse>('/api/sync', { method: 'GET' }),
 
   pushAll: (payload: { sessions: Session[]; customPlans: CustomPlan[]; settings: Settings; deletions?: SyncDeletions }) =>
-    req<{ ok: boolean; applied: number; skippedPlans?: string[]; serverTime: number }>('/api/sync/push', {
+    req<{ ok: boolean; applied: number; skippedPlans?: string[]; rejected?: RejectedItems; serverTime: number }>('/api/sync/push', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -96,7 +107,7 @@ export const syncApi = {
     }),
 
   savePlan: (plan: CustomPlan) =>
-    req<{ ok: boolean; id: string }>('/api/plans', {
+    req<{ ok: boolean; id: string; applied?: boolean }>('/api/plans', {
       method: 'POST',
       body: JSON.stringify(plan),
     }),
@@ -107,7 +118,7 @@ export const syncApi = {
     }),
 
   saveSettings: (settings: Settings) =>
-    req<{ ok: boolean }>('/api/settings', {
+    req<{ ok: boolean; applied?: boolean }>('/api/settings', {
       method: 'PUT',
       body: JSON.stringify(settings),
     }),

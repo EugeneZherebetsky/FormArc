@@ -20,6 +20,11 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Web client ID of the Android app's Firebase project (public, not a secret). The app's Google ID
+  // tokens are issued to it, and /api/auth/mobile/google accepts only tokens issued to an ID listed here.
+  "vars": {
+    "GOOGLE_MOBILE_CLIENT_IDS": "812211170148-6dn8tai4ti5moatc9aium0m9fbedupjf.apps.googleusercontent.com"
+  },
   // Per-IP limit on sign-in, sign-up and Google sign-in starts: 10 requests per minute per endpoint.
   // namespace_id is any account-unique number you choose; no dashboard setup is needed.
   "ratelimits": [

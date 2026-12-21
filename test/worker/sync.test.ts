@@ -8,12 +8,12 @@ const session = (id: string, endedAt = 2_000) => ({
   endedAt,
   durationSec: 60,
   week: 1,
-  exercises: [{ exerciseId: 1, sets: [] }],
+  exercises: [{ slotId: '1', exerciseId: 1, sets: [{ reps: 10, band: 2, done: true }] }],
 })
 const plan = (id: string, name = 'Plan', updatedAt = 1_000) => ({
   id,
   name,
-  items: [{ exerciseId: 1, sets: 3, reps: '10', rest: 60 }],
+  items: [{ exerciseId: 1, sets: 3, repMin: 8, repMax: 12, per: '', rest: 60 }],
   createdAt: 1_000,
   updatedAt,
 })
@@ -126,5 +126,79 @@ describe('sync', () => {
     expect((await call(env, '/api/sessions', { method: 'POST', cookie, body: { id: 'x' } })).status).toBe(400)
     expect((await call(env, '/api/plans', { method: 'POST', cookie, body: { id: 'p', name: ' ', items: [] } })).status).toBe(400)
     expect((await call(env, '/api/settings', { method: 'PUT', cookie, body: [1, 2] })).status).toBe(400)
+  })
+
+  const push = async (env: ReturnType<typeof makeEnv>, cookie: string, body: unknown) =>
+    (await (await call(env, '/api/sync/push', { method: 'POST', cookie, body })).json()) as {
+      rejected: { sessions: string[]; plans: string[]; settings: boolean }
+      stale: { plans: string[]; settings: boolean }
+    }
+
+  it('keeps the newer plan when an older copy arrives later', async () => {
+    const env = makeEnv()
+    const { cookie } = await register(env, 'alice')
+    await push(env, cookie, { customPlans: [plan('p1', 'New', 5_000)] })
+    expect((await push(env, cookie, { customPlans: [plan('p1', 'Old', 4_000)] })).stale.plans).toEqual(['p1'])
+    const single = await call(env, '/api/plans', { method: 'POST', cookie, body: plan('p1', 'Old', 4_000) })
+    expect(await single.json()).toMatchObject({ applied: false })
+    expect((await pull(env, cookie)).customPlans[0].name).toBe('New')
+    await push(env, cookie, { customPlans: [plan('p1', 'Newest', 6_000)] })
+    expect((await pull(env, cookie)).customPlans[0].name).toBe('Newest')
+  })
+
+  it('keeps a plan that was edited after it was deleted on another device', async () => {
+    const env = makeEnv()
+    const { cookie } = await register(env, 'alice')
+    await push(env, cookie, { customPlans: [plan('p1', 'Edited', 5_000)] })
+    await push(env, cookie, { deletions: { plans: { p1: 4_000 } } })
+    expect((await pull(env, cookie)).customPlans).toHaveLength(1)
+    await push(env, cookie, { deletions: { plans: { p1: 6_000 } } })
+    expect((await pull(env, cookie)).customPlans).toHaveLength(0)
+  })
+
+  it('keeps newer settings, and still saves settings without a change time', async () => {
+    const env = makeEnv()
+    const { cookie } = await register(env, 'alice')
+    const put = async (body: unknown) => (await call(env, '/api/settings', { method: 'PUT', cookie, body })).json()
+    expect(await put({ lang: 'ru', updatedAt: 5_000 })).toMatchObject({ applied: true })
+    expect(await put({ lang: 'en', updatedAt: 4_000 })).toMatchObject({ applied: false })
+    expect((await push(env, cookie, { settings: { lang: 'en', updatedAt: 4_000 } })).stale.settings).toBe(true)
+    expect((await pull(env, cookie)).settings?.lang).toBe('ru')
+    expect(await put({ lang: 'en' })).toMatchObject({ applied: true })
+    expect((await pull(env, cookie)).settings).toEqual({ lang: 'en' })
+  })
+
+  it('does not let a device with a fast clock block later changes', async () => {
+    const env = makeEnv()
+    const { cookie } = await register(env, 'alice')
+    const nextYear = Date.now() + 365 * 86_400_000
+    await push(env, cookie, { customPlans: [plan('p1', 'Fast', nextYear)], settings: { lang: 'ru', updatedAt: nextYear } })
+    await push(env, cookie, { customPlans: [plan('p1', 'Later', Date.now() + 1_000)], settings: { lang: 'en', updatedAt: Date.now() + 1_000 } })
+    const data = await pull(env, cookie)
+    expect(data.customPlans[0].name).toBe('Later')
+    expect(data.settings?.lang).toBe('en')
+    expect(data.settings?.updatedAt).toBeLessThanOrEqual(Date.now())
+  })
+
+  it('reports broken items and saves the rest', async () => {
+    const env = makeEnv()
+    const { cookie } = await register(env, 'alice')
+    const badSet = { ...session('bad'), exercises: [{ slotId: '1', exerciseId: 1, sets: [{ target: 10, band: 2, done: true }] }] }
+    const badPlan = { ...plan('badPlan'), items: [{ exerciseId: 1, sets: 3 }] }
+    const res = await push(env, cookie, { sessions: [badSet, session('ok')], customPlans: [badPlan, plan('okPlan')], settings: [1] })
+    expect(res.rejected).toEqual({ sessions: ['bad'], plans: ['badPlan'], settings: true })
+    const data = await pull(env, cookie)
+    expect(data.sessions.map((s) => s.id)).toEqual(['ok'])
+    expect(data.customPlans.map((p) => p.id)).toEqual(['okPlan'])
+  })
+
+  it('reports a workout whose id belongs to another account instead of claiming it was saved', async () => {
+    const env = makeEnv()
+    const a = await register(env, 'alice')
+    const b = await register(env, 'bob')
+    await push(env, a.cookie, { sessions: [session('s1')], customPlans: [plan('p1')] })
+    const res = await push(env, b.cookie, { sessions: [session('s1')], customPlans: [plan('p1')] })
+    expect(res.rejected).toMatchObject({ sessions: ['s1'], plans: ['p1'] })
+    expect((await call(env, '/api/sessions', { method: 'POST', cookie: b.cookie, body: session('s1') })).status).toBe(409)
   })
 })
