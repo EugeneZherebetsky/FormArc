@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { getAnyExercise, useCatalog } from '../data/catalog'
 import { AuthSheet } from '../components/AuthSheet'
 import { CustomPlanSheet } from '../components/CustomPlanSheet'
@@ -10,6 +10,7 @@ import { ScheduleSheet } from '../components/ScheduleSheet'
 import { addDaysISO, dateToISO, formatScheduleDate, scheduledLabel } from '../lib/schedule'
 import {
   fmtDurationL,
+  formatLoadL,
   localizePhase,
   pluralExercises,
   offlineText,
@@ -18,12 +19,12 @@ import {
 import {
   estimateCustomMinutes,
   phaseForPlanWeek,
-  progressHints,
   todayISO,
   weekInfo,
   weekStreak,
   withCarriedLoads,
 } from '../lib/progress'
+import { progressHints } from '../lib/progression'
 import { elapsedMs } from '../lib/session'
 import { useStore } from '../lib/store'
 import { fmtClock, useNow } from '../lib/timer'
@@ -61,7 +62,7 @@ export function HomeView({
   const phase = localizePhase(info.phase, lang)
 
   const streak = weekStreak(sessions, 3, today)
-  const hints = progressHints(sessions, customPlans)
+  const hints = useMemo(() => progressHints(sessions, customPlans, settings), [sessions, customPlans, settings])
 
   const todayStr = dateToISO(today)
   const completedDates = new Set(sessions.map((s) => dateToISO(new Date(s.startedAt))))
@@ -494,10 +495,14 @@ export function HomeView({
           <div>
             <div style={{ fontWeight: 750 }}>{t('Ready to make harder', 'Пора усложнять нагрузку')}</div>
             <p className="small" style={{ marginTop: 2 }}>
-              {t('You hit the top of the rep range on every set for ', 'Вы дошли до верха диапазона во всех подходах: ')}
-              {hints.slice(0, 3).map((h, i) => (
-                <span key={h.exerciseId}>
-                  {i > 0 && ', '}
+              {t(
+                'You hit the top of the rep range on every set. The next workout will suggest:',
+                'Вы дошли до верха диапазона во всех подходах. Следующая тренировка предложит:',
+              )}
+            </p>
+            <ul className="small" style={{ margin: '4px 0 0', padding: 0, listStyle: 'none' }}>
+              {hints.slice(0, 3).map((h) => (
+                <li key={h.exerciseId}>
                   <button
                     type="button"
                     className="btn btn-quiet"
@@ -506,11 +511,12 @@ export function HomeView({
                   >
                     {getAnyExercise(h.exerciseId, lang).name}
                   </button>
-                </span>
+                  : {h.to ? `${formatLoadL(h.from, lang)} → ${formatLoadL(h.to, lang)}` : t('a harder variation', 'более сложный вариант')} ·{' '}
+                  <span className="muted">{h.planName}</span>
+                </li>
               ))}
-              {hints.length > 3 ? ` +${hints.length - 3}` : ''}.{' '}
-              {t('Shorten the band, slow the return, or move up a band/weight.', 'Укоротите ленту, замедлите возврат или возьмите ленту/вес тяжелее.')}
-            </p>
+              {hints.length > 3 && <li className="muted">+{hints.length - 3}</li>}
+            </ul>
           </div>
         </section>
       )}

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { canonicalExerciseId, estimateExerciseKcal, formatSlugL, getAnyExercise, muscleIconUrl, useCatalog } from '../data/catalog'
 import { WORKOUTS } from '../data/program'
 import {
@@ -7,11 +8,14 @@ import {
   localizeGroup,
   pluralSessions,
   repsLabelL,
+  unitLabel,
   useI18n,
 } from '../lib/i18n'
-import { historyFor, lastLogFor } from '../lib/progress'
+import { lastLogFor } from '../lib/progress'
+import { exerciseTrend, trendValue } from '../lib/progression'
+import type { Trend } from '../lib/progression'
 import { useStore } from '../lib/store'
-import type { ExerciseId } from '../lib/types'
+import type { ExerciseId, SetLog } from '../lib/types'
 import { Icon } from './Icon'
 import { LineChart, Sheet } from './ui'
 
@@ -22,7 +26,7 @@ export function ExerciseSheet({ id, onClose }: { id: ExerciseId; onClose: () => 
   const canonId = canonicalExerciseId(id)
   const ex = getAnyExercise(canonId, lang)
   const groupTitle = localizeGroup(ex.group, lang, ex.group, '').title
-  const history = historyFor(sessions, canonId)
+  const trend = exerciseTrend(sessions, canonId)
   const last = lastLogFor(sessions, canonId)
   const note = anchorNoteL(canonId, settings, lang)
 
@@ -197,29 +201,15 @@ export function ExerciseSheet({ id, onClose }: { id: ExerciseId; onClose: () => 
       <section className="stack">
         <div className="section-head">
           <h3>{t('Your progress', 'Ваш прогресс')}</h3>
-          {history.length > 0 && <span className="small muted">{pluralSessions(history.length, lang)}</span>}
+          {trend && <span className="small muted">{pluralSessions(trend.points.length, lang)}</span>}
         </div>
-        {history.length === 0 ? (
+        {!trend ? (
           <p className="small muted">
             {t('No sets logged yet. Your reps and loads will show up here after your first session.', 'Пока нет записей. Ваши повторы и нагрузки появятся здесь после первой тренировки.')}
           </p>
         ) : (
           <div className="card card-pad stack">
-            {history.length > 1 && (
-              <>
-                <div className="tiny muted">
-                  {last?.log.timed
-                    ? t('Total hold time per session (s)', 'Общее время удержания (с)')
-                    : t('Total reps per session', 'Всего повторов за тренировку')}
-                </div>
-                <LineChart
-                  values={history.map((h) => h.totalReps)}
-                  labels={history.map(
-                    (h) => `${fmtDateL(h.at, lang)}: ${h.totalReps} ${last?.log.timed ? t('s', 'с') : t('reps', 'повт.')}`,
-                  )}
-                />
-              </>
-            )}
+            <TrendChart trend={trend} />
             {last && (
               <>
                 <div className="tiny muted">
@@ -247,5 +237,62 @@ export function ExerciseSheet({ id, onClose }: { id: ExerciseId; onClose: () => 
         )}
       </section>
     </Sheet>
+  )
+}
+
+function TrendChart({ trend }: { trend: Trend }) {
+  const { settings } = useStore()
+  const { lang, t } = useI18n()
+  const [showTotal, setShowTotal] = useState(false)
+  const loads = trend.points.filter((p): p is typeof p & { top: SetLog } => p.top !== undefined)
+  // Without a load there is only the number of repetitions or seconds to compare.
+  const hasLoad = trend.kind !== 'bodyweight' && loads.length > 1
+  if (!hasLoad && trend.points.length < 2) return null
+
+  const byLoad = hasLoad && !showTotal
+  const amount = trend.timed ? t('s', 'с') : t('reps', 'повт.')
+  const unit = settings.weightUnit
+  const loadText = (s: SetLog) =>
+    trend.kind === 'weight' ? `${trendValue(s, unit)} ${unitLabel(unit, lang)}` : formatLoadL(s, lang)
+  const first = loads[0]?.top
+  const latest = loads.at(-1)?.top
+
+  return (
+    <>
+      {hasLoad && (
+        <div className="seg" role="group" aria-label={t('Chart', 'График')} style={{ alignSelf: 'flex-start' }}>
+          <button type="button" id="trend-load" aria-pressed={byLoad} onClick={() => setShowTotal(false)}>
+            {trend.kind === 'weight' ? t('Weight', 'Вес') : t('Band', 'Лента')}
+          </button>
+          <button type="button" id="trend-total" aria-pressed={!byLoad} onClick={() => setShowTotal(true)}>
+            {trend.timed ? t('Time', 'Время') : t('Reps', 'Повторы')}
+          </button>
+        </div>
+      )}
+      <div className="tiny muted">
+        {byLoad
+          ? t('Heaviest set per session', 'Самый тяжёлый подход за тренировку')
+          : trend.timed
+            ? t('Total hold time per session (s)', 'Общее время удержания (с)')
+            : t('Total reps per session', 'Всего повторов за тренировку')}
+        {byLoad && first && latest && (
+          <b className="num" id="trend-range">
+            {' '}
+            · {loadText(first)} → {loadText(latest)}
+          </b>
+        )}
+      </div>
+      {byLoad ? (
+        <LineChart
+          values={loads.map((p) => trendValue(p.top, unit))}
+          labels={loads.map((p) => `${fmtDateL(p.at, lang)}: ${loadText(p.top)} × ${p.top.reps}${trend.timed ? ` ${amount}` : ''}`)}
+        />
+      ) : (
+        <LineChart
+          values={trend.points.map((p) => p.total)}
+          labels={trend.points.map((p) => `${fmtDateL(p.at, lang)}: ${p.total} ${amount}`)}
+        />
+      )}
+    </>
   )
 }

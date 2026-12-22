@@ -17,7 +17,9 @@ import {
   unitLabel,
   useI18n,
 } from '../lib/i18n'
-import { hitTopOfRange, lastLogFor, weekInfo } from '../lib/progress'
+import { hitTopOfRange, isRecoverWeek, lastLogFor, weekInfo } from '../lib/progress'
+import { nextLoad, sessionProgression, takeLastLoad, takeSuggestedLoad } from '../lib/progression'
+import type { Progression } from '../lib/progression'
 import { elapsedMs, nextOpenStep, restAfter, setCustomRest, toSession } from '../lib/session'
 import type { ActiveSession, Stage } from '../lib/session'
 import { useStore } from '../lib/store'
@@ -156,6 +158,13 @@ export function SessionView({ onMinimize }: { onMinimize: () => void }) {
     update((x) => {
       const st = x.queue[x.cursor]
       Object.assign(x.exercises[st.ex].sets[st.set], patch)
+    })
+
+  const chooseLoad = (p: Progression, heavier: boolean) =>
+    update((x) => {
+      const { ex } = x.queue[x.cursor]
+      if (heavier && p.to) takeSuggestedLoad(x.exercises[ex], p.to, x.slots[ex].repMin)
+      else takeLastLoad(x.exercises[ex], p.from)
     })
 
   const jumpTo = (exIndex: number) => {
@@ -310,6 +319,7 @@ export function SessionView({ onMinimize }: { onMinimize: () => void }) {
               settings={settings}
               onOpen={setDetail}
               onField={setField}
+              onChooseLoad={chooseLoad}
               phaseCue={info.phase.id === 'push' || info.phase.id === 'recover' ? phase.cue : null}
             />
           )}
@@ -452,6 +462,7 @@ function MainStep({
   settings,
   onOpen,
   onField,
+  onChooseLoad,
   phaseCue,
 }: {
   s: ActiveSession
@@ -466,6 +477,7 @@ function MainStep({
     weight?: number | undefined
     weightUnit?: WeightUnit
   }) => void
+  onChooseLoad: (p: Progression, heavier: boolean) => void
   phaseCue: string | null
 }) {
   const t = (en: string, ru: string) => (lang === 'ru' ? ru : en)
@@ -476,7 +488,7 @@ function MainStep({
   const ex = getAnyExercise(log.exerciseId, lang)
   const block = toBlocks(s.slots).find((b) => b.some((x) => x.label === slot.label)) ?? [slot]
   const last = lastLogFor(sessions, ex.id)
-  const maxed = last ? hitTopOfRange(last.log, slot.repMax) : false
+  const progression = sessionProgression(s, sessions, st.ex)
   const note = anchorNoteL(ex.id, settings, lang)
   const restSec = restAfter(slot.rest, settings.restOffset, s.customRest)
   const restLabel = restSec ? `${restSec} ${t('s', 'с')}` : t('Straight on', 'Без паузы')
@@ -554,17 +566,8 @@ function MainStep({
         </div>
       </div>
 
-      {maxed && (
-        <div className="callout callout-band">
-          <Icon name="up" />
-          <span>
-            <b>{t('Level up.', 'Пора усложнять.')}</b>{' '}
-            {t(
-              `You hit ${slot.repMax} on every set last time. Make it harder: stand wider, slow the return, or go up a band/weight.`,
-              `В прошлый раз вы сделали по ${slot.repMax} во всех подходах. Укоротите ленту, замедлите возврат или увеличьте ленту/вес.`,
-            )}
-          </span>
-        </div>
+      {progression && (
+        <ProgressionCard progression={progression} set={st.set} slot={slot} lang={lang} onChoose={onChooseLoad} />
       )}
       {phaseCue && (
         <div className="callout callout-info">
@@ -708,6 +711,58 @@ function MainStep({
   )
 }
 
+function ProgressionCard({
+  progression,
+  set,
+  slot,
+  lang,
+  onChoose,
+}: {
+  progression: Progression
+  set: number
+  slot: ActiveSession['slots'][number]
+  lang: Language
+  onChoose: (p: Progression, heavier: boolean) => void
+}) {
+  const t = (en: string, ru: string) => (lang === 'ru' ? ru : en)
+  const from = formatLoadL(progression.from[set], lang)
+  const to = progression.to && formatLoadL(progression.to[set], lang)
+  return (
+    <div className="callout callout-band" id="progression-card" style={{ alignItems: 'flex-start' }}>
+      <Icon name="up" />
+      <div className="stack" style={{ gap: 8, alignItems: 'flex-start' }}>
+        {progression.accepted ? (
+          <span>
+            <b>{t(`Level up: ${to}.`, `Усложнение: ${to}.`)}</b> {t(`Last time: ${from}.`, `В прошлый раз: ${from}.`)}
+          </span>
+        ) : (
+          <span>
+            <b>{t('Level up.', 'Пора усложнять.')}</b>{' '}
+            {t(`You hit ${slot.repMax} on every set last time.`, `В прошлый раз вы сделали по ${slot.repMax} во всех подходах.`)}{' '}
+            {to
+              ? t(
+                  `Try ${to} from ${slot.repMin} reps, or keep ${from}.`,
+                  `Попробуйте: ${to}, от ${slot.repMin} повт. Или оставьте: ${from}.`,
+                )
+              : t('Make it harder: slow the return or pause at the hardest point.', 'Усложните: замедлите возврат или сделайте паузу в самой тяжёлой точке.')}
+          </span>
+        )}
+        {to && (
+          <button
+            type="button"
+            className={progression.accepted ? 'btn btn-ghost' : 'btn btn-primary'}
+            style={{ minHeight: 40, padding: '0 14px' }}
+            id={progression.accepted ? 'progression-undo' : 'progression-accept'}
+            onClick={() => onChoose(progression, !progression.accepted)}
+          >
+            {progression.accepted ? t(`Back to ${from}`, `Вернуть: ${from}`) : t(`Use ${to}`, `Взять: ${to}`)}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function FinishSummary({
   s,
   lang,
@@ -738,7 +793,7 @@ function FinishSummary({
   const kcal = estimateSessionCalories(s.exercises, durSec)
   const levelUps = s.exercises
     .map((e, i) => ({ e, slot: s.slots[i] }))
-    .filter(({ e, slot }) => hitTopOfRange(e, slot.repMax))
+    .filter(({ e, slot }) => !isRecoverWeek(s.week) && hitTopOfRange(e, slot.repMax))
   const title = s.planName ?? t(`Workout ${s.workout}`, `Тренировка ${s.workout}`)
 
   return (
@@ -784,8 +839,14 @@ function FinishSummary({
           <Icon name="up" />
           <span>
             <b>{t('Ready to progress:', 'Можно усложнять:')}</b>{' '}
-            {levelUps.map(({ e }) => getAnyExercise(e.exerciseId, lang).name).join(', ')}.{' '}
-            {t('You hit the top of the range on every set. Make these harder next time.', 'Вы достигли верха диапазона во всех подходах — в следующий раз увеличьте нагрузку.')}
+            {levelUps
+              .map(({ e }) => {
+                const next = nextLoad(e.sets[0])
+                return getAnyExercise(e.exerciseId, lang).name + (next ? ` → ${formatLoadL(next, lang)}` : '')
+              })
+              .join(', ')}
+            .{' '}
+            {t('You hit the top of the range on every set. The next workout will suggest this step.', 'Вы достигли верха диапазона во всех подходах. Следующая тренировка предложит этот шаг.')}
           </span>
         </div>
       )}

@@ -3,6 +3,7 @@ import { canonicalExerciseId } from '../data/catalog'
 import type { MuscleGroup } from '../data/exercises'
 import { breakOn, daysBetween, plannedDates, walkTarget, weeksBetween, weightTarget } from './programs'
 import type { WeekRange } from './programs'
+import { bestSet, loadKind } from './progression'
 import { dateToISO } from './schedule'
 import type { BodyDay, BodyLog, BodyMetric, Program } from './tracking'
 import { MEASUREMENTS } from './tracking'
@@ -69,29 +70,6 @@ export interface Report {
 
 const round1 = (n: number) => Math.round(n * 10) / 10
 const localDate = (ms: number) => dateToISO(new Date(ms))
-
-type LoadKind = 'bodyweight' | 'weight' | 'band'
-/** The same rule the app uses to show a set's load. */
-function loadKind(s: SetLog): LoadKind {
-  if (s.loadType === 'bodyweight') return 'bodyweight'
-  return s.weight !== undefined && s.weight > 0 ? 'weight' : 'band'
-}
-
-function loadValue(s: SetLog): number {
-  const kind = loadKind(s)
-  if (kind === 'bodyweight') return 0
-  if (kind === 'band') return s.band
-  return s.weightUnit === 'lb' ? (s.weight ?? 0) / 2.2046226218 : (s.weight ?? 0)
-}
-
-/** The heaviest set, and among equally heavy ones the set with the most repetitions or seconds. */
-export function bestSet(sets: SetLog[]): SetLog | undefined {
-  return sets.reduce<SetLog | undefined>((best, s) => {
-    if (!best) return s
-    const diff = loadValue(s) - loadValue(best)
-    return diff > 0.01 || (Math.abs(diff) <= 0.01 && s.reps > best.reps) ? s : best
-  }, undefined)
-}
 
 function strengthRows(sessions: Session[]): StrengthRow[] {
   const byExercise = new Map<string, { id: ExerciseId; timed: boolean; logs: SetLog[][] }>()

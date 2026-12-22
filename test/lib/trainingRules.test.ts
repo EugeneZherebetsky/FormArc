@@ -2,10 +2,12 @@
 // Change both copies together.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import rules from '../fixtures/training-rules.json'
-import { estimateCustomMinutes, hitTopOfRange, parseISO, phaseForPlanWeek, planWeekFor, progressHints, weekInfo, weekStreak, withCarriedLoads } from '../../src/lib/progress'
+import { estimateCustomMinutes, hitTopOfRange, parseISO, phaseForPlanWeek, planWeekFor, weekInfo, weekStreak, withCarriedLoads } from '../../src/lib/progress'
+import { exerciseTrend, nextLoad, progressHints, progressionFor, sessionProgression, takeLastLoad, takeSuggestedLoad, trendValue } from '../../src/lib/progression'
+import type { Load } from '../../src/lib/progression'
 import { createCustomSession } from '../../src/lib/session'
 import { DEFAULT_SETTINGS } from '../../src/lib/types'
-import type { CustomPlan, CustomPlanItem, ExerciseLog, Session } from '../../src/lib/types'
+import type { BandLevel, CustomPlan, CustomPlanItem, ExerciseLog, Session, SetLog } from '../../src/lib/types'
 
 const log = (exerciseId: string, sets: [number, boolean][], timed = false): ExerciseLog => ({
   slotId: '1',
@@ -88,21 +90,82 @@ describe('loads a plan starts with', () => {
   })
 })
 
-describe('progress hints', () => {
-  const session = (l: ExerciseLog): Session => ({
-    id: 's', workout: 'Custom', startedAt: 1, endedAt: 2, durationSec: 1, week: 1, warmupDone: true, cooldownDone: true, exercises: [l],
+type RuleLoad = { kg?: number; lb?: number; band?: number; bodyweight?: boolean; reps?: number }
+const load = (x: RuleLoad): Load => {
+  if (x.bodyweight) return { loadType: 'bodyweight', band: 0 }
+  if (x.band !== undefined) return { loadType: 'band', band: x.band as BandLevel }
+  return { loadType: 'weight', band: 0, weight: x.kg ?? x.lb, weightUnit: x.lb === undefined ? 'kg' : 'lb' }
+}
+const doneSet = (x: RuleLoad): SetLog => ({ ...load(x), reps: x.reps ?? 0, done: true })
+
+describe('progression', () => {
+  it.each(rules.nextLoads as { from: RuleLoad; to: RuleLoad | null }[])('$from goes up to $to', ({ from, to }) => {
+    expect(nextLoad(load(from))).toEqual(to && load(to))
   })
+
+  it.each(rules.progressions as { name: string; repMax: number; start: RuleLoad[]; last: RuleLoad[]; to?: RuleLoad[] | null; accepted?: boolean; none?: boolean }[])(
+    '$name',
+    ({ repMax, start, last, to, accepted, none }) => {
+      const sets = start.map((x) => ({ ...load(x), reps: 5, done: false }))
+      const p = progressionFor(sets, { slotId: '1', exerciseId: 'squat', sets: last.map(doneSet) }, repMax)
+      if (none) expect(p).toBeNull()
+      else expect(p).toMatchObject({ to: to ? to.map(load) : null, accepted })
+    },
+  )
+
   const plan: CustomPlan = {
     id: 'p', name: 'Strength', createdAt: 1, updatedAt: 1,
-    items: [{ exerciseId: 'bench-press', sets: 2, repMin: 6, repMax: 8, per: '', rest: 90 }],
+    items: [{ exerciseId: 'bench-press', sets: 2, repMin: 6, repMax: 8, per: '', rest: 90, loadType: 'weight', weight: 40, weightUnit: 'kg' }],
   }
-
-  it('covers exercises from custom plans', () => {
-    expect(progressHints([session(log('bench-press', [[8, true], [8, true]]))], [plan])).toEqual([
-      { exerciseId: 'bench-press', planName: 'Strength' },
-    ])
-    expect(progressHints([session(log('bench-press', [[8, true], [7, true]]))], [plan])).toEqual([])
+  const workout = (at: number, kg: number, reps: number, planId = 'p', week = 3): Session => ({
+    id: `s${at}`, workout: 'Custom', planId, startedAt: at, endedAt: at + 1, durationSec: 1, week, warmupDone: true, cooldownDone: true,
+    exercises: [{ slotId: '1', exerciseId: 'bench-press', sets: [doneSet({ kg, reps }), doneSet({ kg, reps })] }],
   })
+
+  it('hints at the next load of a plan', () => {
+    expect(progressHints([workout(10, 40, 8)], [plan], DEFAULT_SETTINGS)).toMatchObject([
+      { exerciseId: 'bench-press', planName: 'Strength', from: { weight: 40 }, to: { weight: 42.5 } },
+    ])
+    expect(progressHints([workout(10, 40, 7)], [plan], DEFAULT_SETTINGS)).toEqual([])
+    // Another plan has its own loads and range.
+    expect(progressHints([workout(10, 40, 8, 'other')], [plan], DEFAULT_SETTINGS)).toEqual([])
+  })
+
+  it('looks past a Recover week but stays quiet during one', () => {
+    const sessions = [workout(10, 40, 8), workout(20, 30, 8, 'p', 8)]
+    const start = createCustomSession(plan, sessions, DEFAULT_SETTINGS, 0, 0)
+    expect(sessionProgression(start, sessions, 0)?.to?.[0].weight).toBe(42.5)
+    expect(sessionProgression({ ...start, week: 8 }, sessions, 0)).toBeNull()
+  })
+
+  it('takes the suggested load from the bottom of the range, and back', () => {
+    const sessions = [workout(10, 40, 8)]
+    const start = createCustomSession(plan, sessions, DEFAULT_SETTINGS, 0, 0)
+    const p = sessionProgression(start, sessions, 0)!
+    takeSuggestedLoad(start.exercises[0], p.to!, 6)
+    expect(start.exercises[0].sets).toMatchObject([{ weight: 42.5, reps: 6, done: false }, { weight: 42.5, reps: 6, done: false }])
+    expect(sessionProgression(start, sessions, 0)?.accepted).toBe(true)
+    takeLastLoad(start.exercises[0], p.from)
+    expect(start.exercises[0].sets).toMatchObject([{ weight: 40, reps: 8, done: false }, { weight: 40, reps: 8, done: false }])
+    start.exercises[0].sets[0].done = true
+    expect(sessionProgression(start, sessions, 0)).toBeNull()
+  })
+})
+
+describe('load over time', () => {
+  it.each(rules.trends as { name: string; workouts: RuleLoad[][]; kind: string; totals: number[]; tops: (number | null)[] }[])(
+    '$name',
+    ({ workouts, kind, totals, tops }) => {
+      const sessions = workouts.map((sets, i): Session => ({
+        id: `s${i}`, workout: 'Custom', startedAt: i, endedAt: i, durationSec: 1, week: 3, warmupDone: true, cooldownDone: true,
+        exercises: [{ slotId: '1', exerciseId: 'squat', sets: sets.map(doneSet) }],
+      }))
+      const trend = exerciseTrend(sessions, 'squat')!
+      expect(trend.kind).toBe(kind)
+      expect(trend.points.map((p) => p.total)).toEqual(totals)
+      expect(trend.points.map((p) => (p.top ? trendValue(p.top, 'kg') : null))).toEqual(tops)
+    },
+  )
 })
 
 describe('week streak', () => {
