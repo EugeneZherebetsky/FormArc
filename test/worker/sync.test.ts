@@ -186,7 +186,7 @@ describe('sync', () => {
     const badSet = { ...session('bad'), exercises: [{ slotId: '1', exerciseId: 1, sets: [{ target: 10, band: 2, done: true }] }] }
     const badPlan = { ...plan('badPlan'), items: [{ exerciseId: 1, sets: 3 }] }
     const res = await push(env, cookie, { sessions: [badSet, session('ok')], customPlans: [badPlan, plan('okPlan')], settings: [1] })
-    expect(res.rejected).toEqual({ sessions: ['bad'], plans: ['badPlan'], settings: true })
+    expect(res.rejected).toEqual({ sessions: ['bad'], plans: ['badPlan'], settings: true, tracking: [] })
     const data = await pull(env, cookie)
     expect(data.sessions.map((s) => s.id)).toEqual(['ok'])
     expect(data.customPlans.map((p) => p.id)).toEqual(['okPlan'])

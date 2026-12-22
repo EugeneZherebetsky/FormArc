@@ -1,5 +1,7 @@
 import { EXERCISES } from '../data/exercises'
 import { DEFAULT_SETTINGS, MAX_CUSTOM_PLANS } from './types'
+import { cleanTracking } from './tracking'
+import type { TrackingItem } from './tracking'
 import type { BandLevel, CustomPlan, CustomPlanItem, ExerciseId, ExerciseLog, Session, SetLog, Settings } from './types'
 
 const EXERCISE_IDS = new Set(EXERCISES.map((e) => e.id))
@@ -192,6 +194,7 @@ export function parseBackup(data: unknown): {
   settings: Settings | null
   sessions: Session[]
   customPlans: CustomPlan[]
+  tracking: TrackingItem[]
   dropped: number
 } {
   if (!isObj(data) || !Array.isArray(data.sessions)) throw new Error('This file does not look like a FormArc backup.')
@@ -202,6 +205,7 @@ export function parseBackup(data: unknown): {
     settings: data.settings === undefined ? null : cleanSettings(data.settings),
     sessions,
     customPlans,
+    tracking: cleanTracking(data.tracking).filter((x) => x.value !== null),
     dropped,
   }
 }

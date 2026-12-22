@@ -1,6 +1,7 @@
 // Per-user workout data: row mapping, validation, upserts and the data routes.
 import { json } from './http'
 import { validatePlanBody, validateSessionBody, validateSettingsBody } from './validate'
+import { loadTracking, upsertTrackingStmts, validateTracking } from './tracking'
 import type { DeletionRow, PlanRow, SessionRow, SettingsRow, UserApiContext } from './types'
 
 export function rowToSession(r: SessionRow) {
@@ -149,11 +150,12 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
 
   // Full pull for this user only
   if (path === '/api/sync' && method === 'GET') {
-    const [sessionsRes, plansRes, settingsRow, deletionsRes] = await Promise.all([
+    const [sessionsRes, plansRes, settingsRow, deletionsRes, tracking] = await Promise.all([
       db.prepare('SELECT * FROM sessions WHERE user_id = ?1 ORDER BY started_at ASC').bind(userId).all<SessionRow>(),
       db.prepare('SELECT * FROM custom_plans WHERE user_id = ?1 ORDER BY updated_at DESC').bind(userId).all<PlanRow>(),
       db.prepare('SELECT * FROM app_settings WHERE key = ?1').bind(`settings:${userId}`).first<SettingsRow>(),
       db.prepare('SELECT kind, id, deleted_at FROM user_deletions WHERE user_id = ?1').bind(userId).all<DeletionRow>(),
+      loadTracking(db, userId),
     ])
     const deletedSessions: Record<string, number> = {}
     const deletedPlans: Record<string, number> = {}
@@ -166,6 +168,7 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
       customPlans: (plansRes.results ?? []).map(rowToPlan),
       settings: settingsRow ? JSON.parse(settingsRow.value_json) : null,
       deletions: { sessions: deletedSessions, plans: deletedPlans },
+      tracking,
       serverTime: now,
     })
   }
@@ -192,7 +195,7 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
     /** Runs after the batch with the number of rows the statement changed. */
     const checks = new Map<number, (changes: number) => void>()
     /** Items that could not be saved: broken, or using an id that belongs to another account. */
-    const rejected = { sessions: [] as string[], plans: [] as string[], settings: false }
+    const rejected = { sessions: [] as string[], plans: [] as string[], settings: false, tracking: [] as string[] }
     /** Items left alone because the server already has a newer change. */
     const stale = { plans: [] as string[], settings: false }
     /** Plans left out because the account already has 10. Everything else in the push is still saved. */
@@ -279,11 +282,28 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
         rejected.settings = true
       }
     }
+    if (Array.isArray(body.tracking)) {
+      const { items, rejected: broken } = validateTracking(body.tracking)
+      rejected.tracking = broken
+      stmts.push(...upsertTrackingStmts(db, userId, items, now))
+    }
     if (stmts.length > 0) {
       const results = await db.batch(stmts)
       for (const [i, check] of checks) check(results[i].meta.changes)
     }
     return json({ ok: true, applied: stmts.length, skippedPlans, rejected, stale, serverTime: now })
+  }
+
+  // Programs and body data changed on one device
+  if (path === '/api/tracking' && method === 'POST') {
+    const body = (await request.json().catch(() => null)) as { items?: unknown } | null
+    if (!body || !Array.isArray(body.items)) return json({ error: 'Invalid tracking payload.' }, 400)
+    const { items, rejected } = validateTracking(body.items)
+    if (rejected.length > 0) return json({ error: 'Invalid program or body data.' }, 400)
+    if (items.length === 0) return json({ ok: true, applied: true, serverTime: now })
+    const results = await db.batch(upsertTrackingStmts(db, userId, items, now))
+    // applied is false when another device has saved a newer version of any of them.
+    return json({ ok: true, applied: results.reduce((n, r) => n + r.meta.changes, 0) === items.length, serverTime: now })
   }
 
   // Sessions CRUD (scoped to userId)

@@ -7,6 +7,9 @@ import type { Store } from './store'
 import type { ActiveSession } from './session'
 import { ApiError, countRejected, mergeSettings, syncApi } from './sync'
 import type { SyncDeletions } from './sync'
+import { applyToSchedule } from './programs'
+import { adoptTimes, bodyLogOf, cleanTracking, mergeTracking, programsOf, settleTimes, stamp, trackingToPush } from './tracking'
+import type { Program, TrackingItem } from './tracking'
 import { DEFAULT_SETTINGS } from './types'
 import type { AuthUser, CustomPlan, Session, Settings, SyncStatus } from './types'
 
@@ -50,6 +53,7 @@ function loadNamespace(userId: string | null) {
     customPlans: cleanPlans(readJSON<unknown>(keys.plans, [])),
     deletions: cleanDeletions(readJSON<unknown>(keys.deletions, EMPTY_DELETIONS)),
     active: readJSON<ActiveSession | null>(keys.active, null),
+    tracking: cleanTracking(readJSON<unknown>(keys.tracking, [])),
   }
 }
 
@@ -63,15 +67,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [customPlans, setCustomPlans] = useState<CustomPlan[]>([])
   const [deletions, setDeletions] = useState<SyncDeletions>(EMPTY_DELETIONS)
   const [active, setActiveState] = useState<ActiveSession | null>(null)
+  const [tracking, setTracking] = useState<TrackingItem[]>([])
 
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
   const [syncError, setSyncError] = useState<string | null>(null)
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null)
 
-  const stateRef = useRef({ user, settings, sessions, customPlans, deletions })
+  const stateRef = useRef({ user, settings, sessions, customPlans, deletions, tracking })
   useEffect(() => {
-    stateRef.current = { user, settings, sessions, customPlans, deletions }
-  }, [user, settings, sessions, customPlans, deletions])
+    stateRef.current = { user, settings, sessions, customPlans, deletions, tracking }
+  }, [user, settings, sessions, customPlans, deletions, tracking])
 
   // Persist to the active user's own localStorage namespace (or guest namespace when signed out),
   // but never overwrite storage before the initial /api/auth/me check completes.
@@ -103,6 +108,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     else localStorage.removeItem(keys.active)
   }, [authLoading, userId, active])
 
+  useEffect(() => {
+    if (authLoading) return
+    localStorage.setItem(storageKeys(userId).tracking, JSON.stringify(tracking))
+  }, [authLoading, userId, tracking])
+
   const handleSyncError = useCallback((err: unknown) => {
     if (err instanceof ApiError) {
       if (err.status === 401) {
@@ -129,6 +139,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       sessions: Session[]
       customPlans: CustomPlan[]
       deletions: SyncDeletions
+      tracking: TrackingItem[]
     }): Promise<{ ok: boolean; message: string }> => {
       setSyncStatus('syncing')
       setSyncError(null)
@@ -138,6 +149,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const remotePlans = cleanPlans(remote.customPlans)
         const remoteSettings = remote.settings ? cleanSettings(remote.settings) : null
         const remoteDel = cleanDeletions(remote.deletions)
+        const remoteTracking = cleanTracking(remote.tracking)
+        const pushTracking = trackingToPush(adoptTimes(local.tracking, remoteTracking), remoteTracking)
 
         // Merge tombstones (latest deletedAt wins for each id)
         const mergedDelSessions: Record<string, number> = { ...remoteDel.sessions }
@@ -203,17 +216,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setCustomPlans(mergedPlans)
         setDeletions(mergedDeletions)
         setSettings(mergedSettings)
+        setTracking((cur) => mergeTracking(adoptTimes(cur, remoteTracking), remoteTracking))
 
         let skippedPlans = 0
         let notSaved = 0
         const hasDelToPush = Object.keys(pushDelSessions).length > 0 || Object.keys(pushDelPlans).length > 0
-        if (localOnlySessions.length > 0 || filteredPlansToPush.length > 0 || hasDelToPush || pushSettings) {
+        if (localOnlySessions.length > 0 || filteredPlansToPush.length > 0 || hasDelToPush || pushSettings || pushTracking.length > 0) {
           const pushed = await syncApi.pushAll({
             sessions: localOnlySessions,
             customPlans: filteredPlansToPush,
             settings: mergedSettings,
             ...(hasDelToPush ? { deletions: { sessions: pushDelSessions, plans: pushDelPlans } } : {}),
+            ...(pushTracking.length > 0 ? { tracking: pushTracking } : {}),
           })
+          setTracking((cur) => settleTimes(cur, pushTracking, pushed.serverTime))
           skippedPlans = pushed.skippedPlans?.length ?? 0
           notSaved = countRejected(pushed.rejected)
         }
@@ -255,6 +271,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setCustomPlans(ns.customPlans)
       setDeletions(ns.deletions)
       setActiveState(ns.active)
+      setTracking(ns.tracking)
     }
     ;(async () => {
       try {
@@ -263,7 +280,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setGoogleAuthEnabled(Boolean(googleEnabled))
         if (me) {
           const existingNs = loadNamespace(me.id)
-          const hasExistingData = existingNs.sessions.length > 0 || existingNs.customPlans.length > 0
+          const hasExistingData = existingNs.sessions.length > 0 || existingNs.customPlans.length > 0 || existingNs.tracking.length > 0
           const seed =
             isNewGoogleSignup && !hasExistingData
               ? (() => {
@@ -274,6 +291,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                     customPlans: guest.customPlans,
                     deletions: EMPTY_DELETIONS,
                     active: guest.active,
+                    tracking: guest.tracking,
                   }
                 })()
               : existingNs
@@ -307,6 +325,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setCustomPlans(ns.customPlans)
         setDeletions(ns.deletions)
         setActiveState(ns.active)
+        setTracking(ns.tracking)
         const res = await syncWithLocal(ns)
         return res.ok ? { ok: true, message: `Signed in as @${loggedIn.username}` } : res
       } catch (err) {
@@ -329,6 +348,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               customPlans: guest.customPlans,
               deletions: EMPTY_DELETIONS,
               active: guest.active,
+              tracking: guest.tracking,
             }
           : loadNamespace(created.id)
         setUser(created)
@@ -337,6 +357,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setCustomPlans(seed.customPlans)
         setDeletions(seed.deletions)
         setActiveState(seed.active)
+        setTracking(seed.tracking)
         const res = await syncWithLocal(seed)
         return res.ok ? { ok: true, message: `Welcome, ${created.displayName}!` } : res
       } catch (err) {
@@ -359,6 +380,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setCustomPlans(guest.customPlans)
     setDeletions(guest.deletions)
     setActiveState(guest.active)
+    setTracking(guest.tracking)
     setSyncStatus('idle')
     setSyncError(null)
     setLastSyncedAt(null)
@@ -451,6 +473,51 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [runRemote],
   )
 
+  const saveTracking = useCallback(
+    (changes: Omit<TrackingItem, 'updatedAt'>[]) => {
+      const items = stamp(stateRef.current.tracking, changes, Date.now())
+      // Updated here too, so that a second change before the next render builds on this one.
+      stateRef.current = { ...stateRef.current, tracking: mergeTracking(stateRef.current.tracking, items) }
+      setTracking((cur) => mergeTracking(cur, items))
+      runRemote(async () => {
+        const res = await syncApi.saveTracking(items)
+        setTracking((cur) => settleTimes(cur, items, res.serverTime))
+        return res
+      })
+    },
+    [runRemote],
+  )
+
+  const changeProgram = useCallback(
+    (id: string, next: Program | null) => {
+      const { tracking: items, settings: cur } = stateRef.current
+      const prev = programsOf(items).find((p) => p.id === id) ?? null
+      const { schedule, occupied } = applyToSchedule(cur.schedule ?? {}, prev, next, todayISO())
+      let value: Omit<Program, 'id'> | null = null
+      if (next) {
+        const { id: _id, ...rest } = next
+        value = rest
+      }
+      saveTracking([{ kind: 'program', id, value } as Omit<TrackingItem, 'updatedAt'>])
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+      updateSettings({ schedule, ...(tz ? { timeZone: tz } : {}) })
+      return { occupied }
+    },
+    [saveTracking, updateSettings],
+  )
+  const saveProgram = useCallback((p: Program) => changeProgram(p.id, p), [changeProgram])
+  const deleteProgram = useCallback((id: string) => void changeProgram(id, null), [changeProgram])
+
+  const saveBody = useCallback<Store['saveBody']>(
+    (date, values) => {
+      const changes = Object.entries(values).flatMap(([metric, value]) =>
+        value === undefined ? [] : [{ kind: 'body', id: `${date}.${metric}`, value } as Omit<TrackingItem, 'updatedAt'>],
+      )
+      if (changes.length > 0) saveTracking(changes)
+    },
+    [saveTracking],
+  )
+
   const importData = useCallback(
     (data: unknown) => {
       const backup = parseBackup(data)
@@ -460,12 +527,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (importedPlans.length > 0) setCustomPlans(importedPlans)
       const importedSettings = backup.settings ? { ...backup.settings, updatedAt: Date.now() } : null
       if (importedSettings) setSettings(importedSettings)
+      const importedTracking = stamp(stateRef.current.tracking, backup.tracking, Date.now())
+      setTracking((cur) => mergeTracking(cur, importedTracking))
       runRemote(() =>
         syncApi.pushAll({
           sessions: backup.sessions,
           customPlans: importedPlans.length > 0 ? importedPlans : stateRef.current.customPlans,
           settings: importedSettings ?? stateRef.current.settings,
+          ...(importedTracking.length > 0 ? { tracking: importedTracking } : {}),
         }).then((res) => {
+          setTracking((cur) => settleTimes(cur, importedTracking, res.serverTime))
           const skipped = res.skippedPlans?.length ?? 0
           if (skipped > 0) throw new ApiError(400, planLimitMessage(skipped))
           const notSaved = countRejected(res.rejected)
@@ -483,6 +554,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setDeletions(EMPTY_DELETIONS)
     setSettings(DEFAULT_SETTINGS)
     setActiveState(null)
+    setTracking([])
   }, [])
 
   const deleteAllData = useCallback(async (): Promise<boolean> => {
@@ -496,7 +568,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       for (const s of [...remote.sessions, ...localSessions]) removed.sessions[s.id] = Math.max(now, s.endedAt)
       for (const p of [...remote.customPlans, ...localPlans]) removed.plans[p.id] = Math.max(now, p.updatedAt)
       const fresh: Settings = { ...DEFAULT_SETTINGS, lang: cur.lang, theme: cur.theme, updatedAt: now }
-      await syncApi.pushAll({ sessions: [], customPlans: [], settings: fresh, deletions: removed })
+      const allTracking = mergeTracking(stateRef.current.tracking, cleanTracking(remote.tracking))
+      const removedTracking = stamp(allTracking, allTracking.map((x) => ({ ...x, value: null }) as TrackingItem), now)
+      const { serverTime } = await syncApi.pushAll({ sessions: [], customPlans: [], settings: fresh, deletions: removed, tracking: removedTracking })
       setSessions([])
       setCustomPlans([])
       setDeletions({
@@ -504,6 +578,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         plans: { ...localDel.plans, ...removed.plans },
       })
       setSettings(fresh)
+      setTracking(settleTimes(removedTracking, removedTracking, serverTime))
       setActiveState(null)
       setSyncStatus('synced')
       setSyncError(null)
@@ -515,6 +590,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [handleSyncError])
 
+  const programs = useMemo(() => programsOf(tracking), [tracking])
+  const body = useMemo(() => bodyLogOf(tracking), [tracking])
+
   const value = useMemo<Store>(
     () => ({
       user,
@@ -523,6 +601,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       settings,
       sessions,
       customPlans,
+      programs,
+      body,
+      tracking,
       active,
       syncStatus,
       syncError,
@@ -533,6 +614,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       deleteSession,
       savePlan,
       deletePlan,
+      saveProgram,
+      deleteProgram,
+      saveBody,
       login,
       register,
       logout,
@@ -548,6 +632,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       settings,
       sessions,
       customPlans,
+      programs,
+      body,
+      tracking,
       active,
       syncStatus,
       syncError,
@@ -557,6 +644,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       deleteSession,
       savePlan,
       deletePlan,
+      saveProgram,
+      deleteProgram,
+      saveBody,
       login,
       register,
       logout,
