@@ -65,6 +65,13 @@ describe('loads a plan starts with', () => {
     expect(withCarriedLoads(plan, sessions).items.map((x) => x.weight)).toEqual(edited)
   })
 
+  it('keeps weight mode for a set logged with 0 kg', () => {
+    const plan = planOf(100, [{ loadType: 'weight', weight: 12, weightUnit: 'kg' }])
+    const done = [workout(200, 'p', [{ slotId: '1', exerciseId: 'squat', sets: [{ reps: 9, loadType: 'weight', band: 0, done: true }] }])]
+    expect(withCarriedLoads(plan, done).items[0]).toMatchObject({ loadType: 'weight' })
+    expect(withCarriedLoads(plan, done).items[0].weight).toBeUndefined()
+  })
+
   it('keeps a heavier band and a changed kind of load', () => {
     const plan = planOf(100, [{ loadType: 'band', band: 1 }, { exerciseId: 'push-up', loadType: 'bodyweight' }])
     const done = [

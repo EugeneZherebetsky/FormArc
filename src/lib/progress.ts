@@ -152,6 +152,8 @@ export function withCarriedLoads(plan: CustomPlan, sessions: Session[]): CustomP
       const { loadType: _type, band: _band, weight: _weight, weightUnit: _unit, ...rest } = item
       if (set.loadType === 'bodyweight') return { ...rest, loadType: 'bodyweight' }
       if (set.weight) return { ...rest, loadType: 'weight', band: set.band, weight: set.weight, weightUnit: set.weightUnit ?? 'kg' }
+      // The Android app can log 0 kg, which arrives here as weight mode without a weight.
+      if (set.loadType === 'weight') return { ...rest, loadType: 'weight', band: set.band }
       return { ...rest, loadType: 'band', band: set.band }
     }),
   }
