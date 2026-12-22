@@ -170,6 +170,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (accountRef.current !== accountId) return { ok: false, message: 'Sync failed.' }
         // Merge what is on the screen now: a workout may have been saved during the download.
         const local = stateRef.current.user?.id === accountId ? stateRef.current : saved
+        // This sync covers every change up to here. A later one that can't be sent sets it again.
+        unsentRef.current = false
         const remoteSessions = cleanSessions(remote.sessions).sessions
         const remotePlans = cleanPlans(remote.customPlans)
         const remoteSettings = remote.settings ? cleanSettings(remote.settings) : null
@@ -260,7 +262,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
 
         if (accountRef.current !== accountId) return { ok: false, message: 'Sync failed.' }
-        unsentRef.current = false
+        if (unsentRef.current) {
+          setSyncStatus('offline')
+          return { ok: false, message: 'Some changes are not synced yet.' }
+        }
         setSyncStatus('synced')
         setLastSyncedAt(Date.now())
         if (skippedPlans > 0) {
@@ -275,7 +280,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         return { ok: true, message: `Synced ${mergedSessions.length} sessions & ${mergedPlans.length} custom plans.` }
       } catch (err) {
-        if (accountRef.current === accountId) handleSyncError(err)
+        if (accountRef.current === accountId) {
+          unsentRef.current = true
+          handleSyncError(err)
+        }
         return { ok: false, message: err instanceof Error ? err.message : 'Sync failed.' }
       }
     },
