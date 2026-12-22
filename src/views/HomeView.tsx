@@ -10,7 +10,7 @@ import { ScheduleSheet } from '../components/ScheduleSheet'
 import { addDaysISO, dateToISO, formatScheduleDate, scheduledLabel } from '../lib/schedule'
 import {
   fmtDurationL,
-  formatLoadL,
+  formatLoadsL,
   localizePhase,
   pluralExercises,
   offlineText,
@@ -511,7 +511,7 @@ export function HomeView({
                   >
                     {getAnyExercise(h.exerciseId, lang).name}
                   </button>
-                  : {h.to ? `${formatLoadL(h.from, lang)} → ${formatLoadL(h.to, lang)}` : t('a harder variation', 'более сложный вариант')} ·{' '}
+                  : {h.to ? `${formatLoadsL(h.from, lang)} → ${formatLoadsL(h.to, lang)}` : t('a harder variation', 'более сложный вариант')} ·{' '}
                   <span className="muted">{h.planName}</span>
                 </li>
               ))}

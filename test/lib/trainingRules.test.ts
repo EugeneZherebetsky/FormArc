@@ -124,7 +124,7 @@ describe('progression', () => {
 
   it('hints at the next load of a plan', () => {
     expect(progressHints([workout(10, 40, 8)], [plan], DEFAULT_SETTINGS)).toMatchObject([
-      { exerciseId: 'bench-press', planName: 'Strength', from: { weight: 40 }, to: { weight: 42.5 } },
+      { exerciseId: 'bench-press', planName: 'Strength', from: [{ weight: 40 }, { weight: 40 }], to: [{ weight: 42.5 }, { weight: 42.5 }] },
     ])
     expect(progressHints([workout(10, 40, 7)], [plan], DEFAULT_SETTINGS)).toEqual([])
     // Another plan has its own loads and range.

@@ -11,6 +11,7 @@ import {
   bandLabelL,
   fmtDurationL,
   formatLoadL,
+  formatLoadsL,
   localizePhase,
   localizeTarget,
   repsLabelL,
@@ -18,7 +19,7 @@ import {
   useI18n,
 } from '../lib/i18n'
 import { hitTopOfRange, isRecoverWeek, lastLogFor, weekInfo } from '../lib/progress'
-import { nextLoad, sessionProgression, takeLastLoad, takeSuggestedLoad } from '../lib/progression'
+import { nextLoads, sessionProgression, takeLastLoad, takeSuggestedLoad } from '../lib/progression'
 import type { Progression } from '../lib/progression'
 import { elapsedMs, nextOpenStep, restAfter, setCustomRest, toSession } from '../lib/session'
 import type { ActiveSession, Stage } from '../lib/session'
@@ -841,8 +842,8 @@ function FinishSummary({
             <b>{t('Ready to progress:', 'Можно усложнять:')}</b>{' '}
             {levelUps
               .map(({ e }) => {
-                const next = nextLoad(e.sets[0])
-                return getAnyExercise(e.exerciseId, lang).name + (next ? ` → ${formatLoadL(next, lang)}` : '')
+                const next = nextLoads(e.sets)
+                return getAnyExercise(e.exerciseId, lang).name + (next ? ` → ${formatLoadsL(next, lang)}` : '')
               })
               .join(', ')}
             .{' '}

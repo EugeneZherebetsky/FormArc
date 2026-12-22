@@ -95,6 +95,11 @@ export function formatLoadL(set: Pick<SetLog, 'loadType' | 'band' | 'weight' | '
   return bandLabelL(set.band, lang)
 }
 
+/** Loads of an exercise's sets, each different one once: "20 kg / 30 kg". */
+export function formatLoadsL(sets: Pick<SetLog, 'loadType' | 'band' | 'weight' | 'weightUnit'>[], lang: Language): string {
+  return [...new Set(sets.map((s) => formatLoadL(s, lang)))].join(' / ')
+}
+
 export function repsLabelL(slot: Pick<Slot, 'repMin' | 'repMax' | 'per' | 'timed'>, lang: Language): string {
   const r = slot.repMin === slot.repMax ? `${slot.repMin}` : `${slot.repMin}–${slot.repMax}`
   const base = slot.timed ? `${r} ${lang === 'ru' ? 'с' : 's'}` : r

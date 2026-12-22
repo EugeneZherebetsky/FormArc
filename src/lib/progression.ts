@@ -46,6 +46,12 @@ export function nextLoad(s: Load): Load | null {
   return weight <= 1000 ? { loadType: 'weight', band: s.band, weight, weightUnit: unit } : null
 }
 
+/** The next load of each set, or null when one of them has none. */
+export function nextLoads(sets: Load[]): Load[] | null {
+  const next = sets.map(nextLoad)
+  return next.every((x) => x !== null) ? next : null
+}
+
 export interface Progression {
   /** Load of each set last time. */
   from: SetLog[]
@@ -62,8 +68,7 @@ export interface Progression {
 export function progressionFor(sets: SetLog[], last: ExerciseLog | null, repMax: number): Progression | null {
   if (!last || last.sets.length < sets.length || !hitTopOfRange(last, repMax)) return null
   const from = sets.map((_, i) => last.sets[i])
-  const next = from.map(nextLoad)
-  const to = next.every((x) => x !== null) ? next : null
+  const to = nextLoads(from)
   if (sets.every((s, i) => sameLoad(s, from[i]))) return { from, to, accepted: false }
   if (to && sets.every((s, i) => sameLoad(s, to[i]))) return { from, to, accepted: true }
   return null
@@ -104,8 +109,9 @@ export function takeLastLoad(log: ExerciseLog, from: SetLog[]) {
 export interface ProgressHint {
   exerciseId: ExerciseId
   planName: string
-  from: Load
-  to: Load | null
+  /** Loads of each set. */
+  from: Load[]
+  to: Load[] | null
 }
 
 /** Exercises the next workout of a plan will suggest to make harder. */
@@ -117,7 +123,7 @@ export function progressHints(sessions: Session[], customPlans: CustomPlan[], se
       const id = canonicalExerciseId(item.exerciseId)
       const p = sessionProgression(start, sessions, i)
       if (!p || p.accepted || out.some((h) => h.exerciseId === id)) return
-      out.push({ exerciseId: id, planName: plan.name, from: p.from[0], to: p.to?.[0] ?? null })
+      out.push({ exerciseId: id, planName: plan.name, from: p.from, to: p.to })
     })
   }
   return out
@@ -146,7 +152,7 @@ export function exerciseTrend(sessions: Session[], exerciseId: ExerciseId): Tren
   )
   const last = logs.at(-1)
   if (!last) return null
-  const kind = loadKind(last.sets[0])
+  const kind = loadKind(last.sets[last.sets.length - 1])
   const bySession = new Map<string, { at: number; sets: SetLog[] }>()
   for (const { s, timed, sets } of logs) {
     if (timed !== last.timed) continue

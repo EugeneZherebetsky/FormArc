@@ -133,6 +133,11 @@
       "kind": "weight", "totals": [10, 10, 8], "tops": [null, 10, 12]
     },
     {
+      "name": "a weight after band sets in the last workout",
+      "workouts": [[{ "kg": 10, "reps": 10 }], [{ "band": 3, "reps": 12 }, { "kg": 12, "reps": 8 }]],
+      "kind": "weight", "totals": [10, 20], "tops": [10, 12]
+    },
+    {
       "name": "pounds shown in kilograms",
       "workouts": [[{ "lb": 44, "reps": 10 }], [{ "kg": 22, "reps": 10 }]],
       "kind": "weight", "totals": [10, 10], "tops": [20, 22]
