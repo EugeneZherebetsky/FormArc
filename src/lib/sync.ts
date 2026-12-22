@@ -52,6 +52,12 @@ export class ApiError extends Error {
   }
 }
 
+/** True when the server could not be reached or could not answer, so the same request may work later. */
+export function isConnectionError(err: unknown): boolean {
+  // Below 400: something other than the API answered, such as the sign-in page of a public Wi-Fi.
+  return !(err instanceof ApiError) || err.status >= 500 || err.status < 400
+}
+
 async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {
     credentials: 'same-origin',
@@ -63,7 +69,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   })
   const contentType = res.headers.get('content-type') ?? ''
   if (!contentType.includes('application/json')) {
-    throw new ApiError(res.status || 503, 'Server API is not available on this host.')
+    throw new ApiError(res.status, 'Server API is not available on this host.')
   }
   const body = (await res.json()) as Record<string, unknown>
   if (!res.ok) {
@@ -75,7 +81,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const syncApi = {
   health: () => req<HealthResponse>('/api/health', { method: 'GET' }),
 
-  me: () => req<{ user: AuthUser | null; googleEnabled?: boolean }>('/api/auth/me', { method: 'GET' }),
+  me: () => req<{ user: AuthUser | null; googleEnabled?: boolean }>('/api/auth/me', { method: 'GET', signal: AbortSignal.timeout(10_000) }),
 
   register: (username: string, password: string, displayName?: string) =>
     req<{ user: AuthUser }>('/api/auth/register', {
@@ -91,7 +97,7 @@ export const syncApi = {
 
   logout: () => req<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
-  pull: () => req<SyncPullResponse>('/api/sync', { method: 'GET' }),
+  pull: () => req<SyncPullResponse>('/api/sync', { method: 'GET', signal: AbortSignal.timeout(30_000) }),
 
   pushAll: (payload: {
     sessions: Session[]

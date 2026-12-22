@@ -167,4 +167,4 @@ export interface AuthUser {
   hasGoogle?: boolean
 }
 
-export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'unauthorized' | 'unconfigured' | 'error'
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'unauthorized' | 'offline' | 'error'

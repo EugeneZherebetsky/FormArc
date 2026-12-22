@@ -5,7 +5,7 @@ import { GoogleButton } from '../components/GoogleButton'
 import { Icon } from '../components/Icon'
 import { McpAccessCard } from '../components/McpAccessCard'
 import { Switch } from '../components/ui'
-import { localizePhase, unitLabel, useI18n } from '../lib/i18n'
+import { localizePhase, offlineText, unitLabel, useI18n } from '../lib/i18n'
 import { todayISO, weekInfo } from '../lib/progress'
 import { useStore } from '../lib/store'
 import { syncApi } from '../lib/sync'
@@ -17,7 +17,7 @@ const SYNC_LABELS: Record<SyncStatus, { en: string; ru: string; cls: string }> =
   syncing: { en: 'Syncing…', ru: 'Синхронизация…', cls: 'tag-info' },
   synced: { en: 'Synced', ru: 'Синхронизировано', cls: 'tag-band' },
   unauthorized: { en: 'Sign in needed', ru: 'Нужен вход', cls: 'tag-warn' },
-  unconfigured: { en: 'DB not bound', ru: 'БД не подключена', cls: 'tag-warn' },
+  offline: { en: 'No connection', ru: 'Нет связи', cls: 'tag-warn' },
   error: { en: 'Sync error', ru: 'Ошибка синхр.', cls: 'tag-accent' },
 }
 
@@ -34,6 +34,8 @@ export function SettingsView({ onToast }: { onToast: (msg: string) => void }) {
     lastSyncedAt,
     updateSettings,
     logout,
+    guestWorkouts,
+    addGuestWorkouts,
     syncNow,
     importData,
     resetAll,
@@ -247,6 +249,28 @@ export function SettingsView({ onToast }: { onToast: (msg: string) => void }) {
                   </button>
                 </div>
               </div>
+              {syncStatus === 'offline' && <div className="tiny muted">{offlineText(t)}</div>}
+              {guestWorkouts.length > 0 && (
+                <div className="callout callout-info" style={{ flexDirection: 'column', gap: 10 }} id="guest-workouts-box">
+                  <span>
+                    {t(
+                      `Workouts on this device that are not in your account: ${guestWorkouts.length}. They were saved while you were signed out or had no connection.`,
+                      `Тренировки на этом устройстве, которых нет в аккаунте: ${guestWorkouts.length}. Они сохранены без входа или без связи.`,
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    id="add-guest-workouts"
+                    disabled={syncStatus === 'syncing'}
+                    onClick={() =>
+                      void addGuestWorkouts().then((r) => onToast(r.ok ? t('Added to your account', 'Добавлено в аккаунт') : r.message))
+                    }
+                  >
+                    {t('Add to my account', 'Добавить в мой аккаунт')}
+                  </button>
+                </div>
+              )}
               {syncError && (
                 <div className="tiny" style={{ color: 'var(--danger)', fontWeight: 600 }} id="sync-error">
                   {syncError}

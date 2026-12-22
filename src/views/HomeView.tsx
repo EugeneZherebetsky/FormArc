@@ -12,6 +12,7 @@ import {
   fmtDurationL,
   localizePhase,
   pluralExercises,
+  offlineText,
   useI18n,
 } from '../lib/i18n'
 import {
@@ -21,6 +22,7 @@ import {
   todayISO,
   weekInfo,
   weekStreak,
+  withCarriedLoads,
 } from '../lib/progress'
 import { elapsedMs } from '../lib/session'
 import { useStore } from '../lib/store'
@@ -43,7 +45,7 @@ export function HomeView({
   onToast: (msg: string) => void
   onReport: (programId: string | null) => void
 }) {
-  const { user, authLoading, googleAuthEnabled, settings, sessions, customPlans, active, savePlan, deletePlan, updateSettings } =
+  const { user, authLoading, googleAuthEnabled, settings, sessions, customPlans, active, syncStatus, savePlan, deletePlan, updateSettings } =
     useStore()
   const { lang, t } = useI18n()
   useCatalog()
@@ -120,6 +122,13 @@ export function HomeView({
           <h1>FormArc</h1>
         </div>
       </header>
+
+      {user && syncStatus === 'offline' && (
+        <div className="callout callout-warn" id="offline-banner" role="status">
+          <Icon name="cloud" />
+          <span>{offlineText(t)}</span>
+        </div>
+      )}
 
       {!authLoading && !user && (
         <div className="card card-pad row between wrap" style={{ gap: 12 }} id="guest-banner">
@@ -508,7 +517,7 @@ export function HomeView({
 
       {editingPlan && (
         <CustomPlanSheet
-          initial={editingPlan === 'new' ? null : editingPlan}
+          initial={editingPlan === 'new' ? null : withCarriedLoads(editingPlan, sessions)}
           onClose={() => setEditingPlan(null)}
           onSave={(plan) => {
             savePlan(plan)
