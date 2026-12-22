@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { PLAN_PRESETS } from '../data/presets'
 import { fmtRange, useI18n, unitLabel } from '../lib/i18n'
 import { plannedDates, walkTarget, weeksBetween, weightTarget } from '../lib/programs'
 import { showWeight, storeWeight } from '../lib/report'
@@ -7,9 +8,13 @@ import { startOfWeek } from '../lib/progress'
 import { useStore } from '../lib/store'
 import { MAX_PROGRAM_DAYS, isDateISO } from '../lib/tracking'
 import type { Program, ProgramWeek } from '../lib/tracking'
+import { MAX_CUSTOM_PLANS } from '../lib/types'
+import type { CustomPlan } from '../lib/types'
 import { Icon } from './Icon'
 import { OptionalNumber } from './OptionalNumber'
 import { Sheet } from './ui'
+
+const CORE_FULLBODY_PRESET = PLAN_PRESETS.find((x) => x.id === 'core-fullbody-bands')
 
 const DAYS = [
   ['Monday', 'Понедельник'],
@@ -47,13 +52,54 @@ export function ProgramSheet({
   onDelete: (p: Program) => void
   onClose: () => void
 }) {
-  const { customPlans, settings } = useStore()
+  const { customPlans, settings, savePlan } = useStore()
   const { lang, t } = useI18n()
   const [p, setP] = useState<Program>(() => initial ?? newProgram())
+  const [pendingPlan, setPendingPlan] = useState<CustomPlan | null>(null)
+  const [templateNotice, setTemplateNotice] = useState<string | null>(null)
   const patch = (next: Partial<Program>) => setP((cur) => ({ ...cur, ...next }))
   const unit = settings.weightUnit
   const kg = unitLabel(unit, lang)
   const km = t('km', 'км')
+
+  const availablePlans = pendingPlan && !customPlans.some((x) => x.id === pendingPlan.id) ? [pendingPlan, ...customPlans] : customPlans
+
+  const applyCoreFullBodyTemplate = () => {
+    if (!CORE_FULLBODY_PRESET) return
+    const targetNames = new Set([CORE_FULLBODY_PRESET.nameEn.toLowerCase(), CORE_FULLBODY_PRESET.nameRu.toLowerCase()])
+    let plan: CustomPlan | undefined =
+      customPlans.find((x) => targetNames.has(x.name.trim().toLowerCase())) ??
+      (pendingPlan && targetNames.has(pendingPlan.name.trim().toLowerCase()) ? pendingPlan : undefined)
+
+    if (!plan) {
+      if (customPlans.length >= MAX_CUSTOM_PLANS) {
+        setTemplateNotice(
+          t(
+            `You already have ${MAX_CUSTOM_PLANS} plans. Delete one first or assign an existing plan below.`,
+            `У вас уже ${MAX_CUSTOM_PLANS} планов. Удалите один из них или выберите существующий план ниже.`,
+          ),
+        )
+        return
+      }
+      const now = Date.now()
+      plan = {
+        id: crypto.randomUUID(),
+        name: lang === 'ru' ? CORE_FULLBODY_PRESET.nameRu : CORE_FULLBODY_PRESET.nameEn,
+        notes: lang === 'ru' ? CORE_FULLBODY_PRESET.notesRu : CORE_FULLBODY_PRESET.notesEn,
+        items: CORE_FULLBODY_PRESET.items.map((item) => ({ ...item })),
+        createdAt: now,
+        updatedAt: now,
+      }
+      setPendingPlan(plan)
+    }
+    setTemplateNotice(null)
+    const dayRef = { planId: plan.id, planName: plan.name }
+    patch({
+      name: lang === 'ru' ? CORE_FULLBODY_PRESET.nameRu : CORE_FULLBODY_PRESET.nameEn,
+      goal: lang === 'ru' ? CORE_FULLBODY_PRESET.notesRu : CORE_FULLBODY_PRESET.notesEn,
+      days: [dayRef, null, dayRef, null, dayRef, null, null],
+    })
+  }
 
   const validDates = isDateISO(p.startDate) && isDateISO(p.endDate) && p.startDate <= p.endDate
   const tooLong = validDates && addDaysISO(parseISODate(p.startDate), MAX_PROGRAM_DAYS) <= p.endDate
@@ -104,6 +150,22 @@ export function ProgramSheet({
       onClose={onClose}
       id="program-sheet"
     >
+      {!initial && CORE_FULLBODY_PRESET && (
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="eyebrow">{t('Quick-start template', 'Быстрый шаблон')}</span>
+          <div className="chips">
+            <button
+              type="button"
+              className="chip"
+              id="program-template-core-fullbody"
+              onClick={applyCoreFullBodyTemplate}
+            >
+              {lang === 'ru' ? CORE_FULLBODY_PRESET.nameRu : CORE_FULLBODY_PRESET.nameEn} · {t('Mon / Wed / Fri', 'Пн / Ср / Пт')}
+            </button>
+          </div>
+          {templateNotice && <p className="tiny muted">{templateNotice}</p>}
+        </div>
+      )}
       <div className="field">
         <label htmlFor="program-name">{t('Name', 'Название')}</label>
         <input
@@ -156,14 +218,14 @@ export function ProgramSheet({
 
       <div className="stack" style={{ gap: 8 }}>
         <h3>{t('Training days', 'Дни тренировок')}</h3>
-        {customPlans.length === 0 && (
+        {availablePlans.length === 0 && (
           <p className="small muted">
             {t('Create a day plan on the Train tab first, then choose it here.', 'Сначала создайте план на день на вкладке «Тренировка», затем выберите его здесь.')}
           </p>
         )}
         {DAYS.map(([en, ru], i) => {
           const day = p.days[i]
-          const missing = day && !customPlans.some((x) => x.id === day.planId)
+          const missing = day && !availablePlans.some((x) => x.id === day.planId)
           return (
             <div className="day-plan" key={en}>
               <label htmlFor={`program-day-${i}`}>{t(en, ru)}</label>
@@ -172,7 +234,7 @@ export function ProgramSheet({
                 className="input"
                 value={day?.planId ?? ''}
                 onChange={(e) => {
-                  const plan = customPlans.find((x) => x.id === e.target.value)
+                  const plan = availablePlans.find((x) => x.id === e.target.value)
                   patch({ days: p.days.map((d, k) => (k !== i ? d : plan ? { planId: plan.id, planName: plan.name } : null)) })
                 }}
               >
@@ -182,7 +244,7 @@ export function ProgramSheet({
                     {day.planName} ({t('deleted', 'удалён')})
                   </option>
                 )}
-                {customPlans.map((x) => (
+                {availablePlans.map((x) => (
                   <option key={x.id} value={x.id}>
                     {x.name}
                   </option>
@@ -351,6 +413,9 @@ export function ProgramSheet({
           id="program-save"
           disabled={error !== null}
           onClick={() => {
+            if (pendingPlan && p.days.some((d) => d?.planId === pendingPlan.id) && !customPlans.some((x) => x.id === pendingPlan.id)) {
+              savePlan(pendingPlan)
+            }
             const goal = p.goal?.trim()
             onSave({
               ...p,

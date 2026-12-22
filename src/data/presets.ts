@@ -11,6 +11,21 @@ export interface PlanPreset {
 
 export const PLAN_PRESETS: PlanPreset[] = [
   {
+    id: 'core-fullbody-bands',
+    nameEn: 'Core Full-Body 6/6 (Bands)',
+    nameRu: 'Базовая фулбоди 6/6 (ленты)',
+    notesEn: 'One exercise per muscle group · legs, back, chest, shoulders, biceps & triceps (no anchor)',
+    notesRu: 'По одному упражнению на группу мышц · ноги, спина, грудь, плечи, бицепс и трицепс (без крепления)',
+    items: [
+      { exerciseId: 17, sets: 3, repMin: 10, repMax: 12, per: 'leg', rest: 60, loadType: 'band', band: 2 },
+      { exerciseId: 4, sets: 3, repMin: 12, repMax: 15, per: '', rest: 60, loadType: 'band', band: 2 },
+      { exerciseId: 1, sets: 3, repMin: 12, repMax: 15, per: '', rest: 60, loadType: 'band', band: 2 },
+      { exerciseId: 8, sets: 3, repMin: 12, repMax: 15, per: '', rest: 45, loadType: 'band', band: 0 },
+      { exerciseId: 10, sets: 3, repMin: 12, repMax: 15, per: '', rest: 45, loadType: 'band', band: 1 },
+      { exerciseId: 13, sets: 3, repMin: 12, repMax: 15, per: '', rest: 45, loadType: 'band', band: 1 },
+    ],
+  },
+  {
     id: 'full-bands',
     nameEn: 'Full Resistance Band',
     nameRu: 'Полная с лентами',
