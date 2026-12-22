@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { adoptTimes, cleanTracking, mergeTracking, settleTimes, trackingToPush } from '../../src/lib/tracking'
 import { call, makeEnv, register } from './helpers'
 
 const weight = (updatedAt: number, value: number | null) => ({ kind: 'body', id: '2027-01-04.weight', updatedAt, value })
@@ -18,7 +19,7 @@ describe('programs and body data', () => {
   it('round-trips items unchanged, including deletions', async () => {
     const env = makeEnv()
     const { cookie } = await register(env, 'alice')
-    expect(await (await save(env, cookie, [weight(5, 80.5), program(5)])).json()).toEqual({ ok: true, applied: true })
+    expect(await (await save(env, cookie, [weight(5, 80.5), program(5)])).json()).toMatchObject({ ok: true, applied: true })
     expect(await pull(env, cookie)).toEqual([weight(5, 80.5), program(5)])
     await save(env, cookie, [weight(6, null)])
     expect(await pull(env, cookie)).toContainEqual(weight(6, null))
@@ -28,7 +29,7 @@ describe('programs and body data', () => {
     const env = makeEnv()
     const { cookie } = await register(env, 'alice')
     await save(env, cookie, [program(9, 'New')])
-    expect(await (await save(env, cookie, [program(3, 'Old')])).json()).toEqual({ ok: true, applied: false })
+    expect(await (await save(env, cookie, [program(3, 'Old')])).json()).toMatchObject({ ok: true, applied: false })
     expect(await pull(env, cookie)).toEqual([program(9, 'New')])
   })
 
@@ -72,5 +73,19 @@ describe('programs and body data', () => {
 
   it('needs a signed-in user', async () => {
     expect((await save(makeEnv(), '', [weight(5, 80)])).status).toBe(401)
+  })
+
+  it('lets another device change a value saved by a device whose clock is ahead', async () => {
+    const env = makeEnv()
+    const { cookie } = await register(env, 'alice')
+    const sent = cleanTracking([weight(Date.now() + 3_600_000, 80)])
+    const { serverTime } = (await (await save(env, cookie, sent)).json()) as { serverTime: number }
+    const ahead = settleTimes(sent, sent, serverTime)
+    expect(await pull(env, cookie)).toEqual(ahead)
+
+    await save(env, cookie, [weight(serverTime + 1, 79)])
+    const stored = cleanTracking(await pull(env, cookie))
+    expect(trackingToPush(adoptTimes(ahead, stored), stored)).toEqual([])
+    expect(mergeTracking(ahead, stored)).toEqual([expect.objectContaining({ value: 79 })])
   })
 })

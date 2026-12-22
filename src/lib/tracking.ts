@@ -166,6 +166,26 @@ export function cleanTracking(list: unknown): TrackingItem[] {
   return mergeTracking([], list.map(toItem).filter((x) => x !== null))
 }
 
+/**
+ * Gives saved items the time the server stored. The server moves times that are ahead of its own
+ * clock back to [serverTime]. A copy that kept its later time would be sent again at every sync and
+ * replace newer changes from other devices.
+ */
+export function settleTimes(current: TrackingItem[], sent: TrackingItem[], serverTime: number): TrackingItem[] {
+  const times = new Map(sent.map((x) => [keyOf(x), x.updatedAt]))
+  // An item changed again since it was sent has another time and is left alone.
+  return current.map((x) => (x.updatedAt > serverTime && times.get(keyOf(x)) === x.updatedAt ? { ...x, updatedAt: serverTime } : x))
+}
+
+/** Takes over the server's time for items with the same value, in case the reply to a save was lost. */
+export function adoptTimes(local: TrackingItem[], remote: TrackingItem[]): TrackingItem[] {
+  const stored = new Map(remote.map((x) => [keyOf(x), x]))
+  return local.map((x) => {
+    const r = stored.get(keyOf(x))
+    return r && r.updatedAt < x.updatedAt && JSON.stringify(r.value) === JSON.stringify(x.value) ? r : x
+  })
+}
+
 /** Items the server doesn't have yet, or has in an older version. */
 export function trackingToPush(local: TrackingItem[], remote: TrackingItem[]): TrackingItem[] {
   const times = new Map(remote.map((x) => [keyOf(x), x.updatedAt]))

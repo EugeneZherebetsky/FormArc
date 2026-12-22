@@ -300,10 +300,10 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
     if (!body || !Array.isArray(body.items)) return json({ error: 'Invalid tracking payload.' }, 400)
     const { items, rejected } = validateTracking(body.items)
     if (rejected.length > 0) return json({ error: 'Invalid program or body data.' }, 400)
-    if (items.length === 0) return json({ ok: true, applied: true })
+    if (items.length === 0) return json({ ok: true, applied: true, serverTime: now })
     const results = await db.batch(upsertTrackingStmts(db, userId, items, now))
     // applied is false when another device has saved a newer version of any of them.
-    return json({ ok: true, applied: results.reduce((n, r) => n + r.meta.changes, 0) === items.length })
+    return json({ ok: true, applied: results.reduce((n, r) => n + r.meta.changes, 0) === items.length, serverTime: now })
   }
 
   // Sessions CRUD (scoped to userId)

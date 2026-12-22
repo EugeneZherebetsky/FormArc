@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bodyLogOf, cleanTracking, mergeTracking, programsOf, stamp, trackingToPush } from '../../src/lib/tracking'
+import { adoptTimes, bodyLogOf, cleanTracking, mergeTracking, programsOf, settleTimes, stamp, trackingToPush } from '../../src/lib/tracking'
 import type { TrackingItem } from '../../src/lib/tracking'
 
 const weight = (updatedAt: number, value: number | null, date = '2027-01-04'): TrackingItem => ({
@@ -38,5 +38,15 @@ describe('tracking', () => {
     ])
     expect(items.map((x) => x.id)).toEqual(['2027-01-04.weight', 'ok'])
     expect(programsOf(items)[0].days).toHaveLength(7)
+  })
+
+  it('takes the stored time only for the version that was saved', () => {
+    const at = (updatedAt: number, value = 80): TrackingItem => ({ kind: 'body', id: '2027-01-04.weight', updatedAt, value })
+    expect(settleTimes([at(900)], [at(900)], 500)).toEqual([at(500)])
+    expect(settleTimes([at(950, 81)], [at(900)], 500)).toEqual([at(950, 81)])
+    expect(settleTimes([at(400)], [at(400)], 500)).toEqual([at(400)])
+    // The reply was lost: the same value is not sent again, a different one is.
+    expect(trackingToPush(adoptTimes([at(900)], [at(500)]), [at(500)])).toEqual([])
+    expect(trackingToPush(adoptTimes([at(900, 81)], [at(500)]), [at(500)])).toEqual([at(900, 81)])
   })
 })

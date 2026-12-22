@@ -8,7 +8,7 @@ import type { ActiveSession } from './session'
 import { ApiError, countRejected, mergeSettings, syncApi } from './sync'
 import type { SyncDeletions } from './sync'
 import { applyToSchedule } from './programs'
-import { bodyLogOf, cleanTracking, mergeTracking, programsOf, stamp, trackingToPush } from './tracking'
+import { adoptTimes, bodyLogOf, cleanTracking, mergeTracking, programsOf, settleTimes, stamp, trackingToPush } from './tracking'
 import type { Program, TrackingItem } from './tracking'
 import { DEFAULT_SETTINGS } from './types'
 import type { AuthUser, CustomPlan, Session, Settings, SyncStatus } from './types'
@@ -150,7 +150,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const remoteSettings = remote.settings ? cleanSettings(remote.settings) : null
         const remoteDel = cleanDeletions(remote.deletions)
         const remoteTracking = cleanTracking(remote.tracking)
-        const pushTracking = trackingToPush(local.tracking, remoteTracking)
+        const pushTracking = trackingToPush(adoptTimes(local.tracking, remoteTracking), remoteTracking)
 
         // Merge tombstones (latest deletedAt wins for each id)
         const mergedDelSessions: Record<string, number> = { ...remoteDel.sessions }
@@ -216,7 +216,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setCustomPlans(mergedPlans)
         setDeletions(mergedDeletions)
         setSettings(mergedSettings)
-        setTracking((cur) => mergeTracking(cur, remoteTracking))
+        setTracking((cur) => mergeTracking(adoptTimes(cur, remoteTracking), remoteTracking))
 
         let skippedPlans = 0
         let notSaved = 0
@@ -229,6 +229,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ...(hasDelToPush ? { deletions: { sessions: pushDelSessions, plans: pushDelPlans } } : {}),
             ...(pushTracking.length > 0 ? { tracking: pushTracking } : {}),
           })
+          setTracking((cur) => settleTimes(cur, pushTracking, pushed.serverTime))
           skippedPlans = pushed.skippedPlans?.length ?? 0
           notSaved = countRejected(pushed.rejected)
         }
@@ -478,7 +479,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Updated here too, so that a second change before the next render builds on this one.
       stateRef.current = { ...stateRef.current, tracking: mergeTracking(stateRef.current.tracking, items) }
       setTracking((cur) => mergeTracking(cur, items))
-      runRemote(() => syncApi.saveTracking(items))
+      runRemote(async () => {
+        const res = await syncApi.saveTracking(items)
+        setTracking((cur) => settleTimes(cur, items, res.serverTime))
+        return res
+      })
     },
     [runRemote],
   )
@@ -531,6 +536,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           settings: importedSettings ?? stateRef.current.settings,
           ...(importedTracking.length > 0 ? { tracking: importedTracking } : {}),
         }).then((res) => {
+          setTracking((cur) => settleTimes(cur, importedTracking, res.serverTime))
           const skipped = res.skippedPlans?.length ?? 0
           if (skipped > 0) throw new ApiError(400, planLimitMessage(skipped))
           const notSaved = countRejected(res.rejected)
@@ -564,7 +570,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const fresh: Settings = { ...DEFAULT_SETTINGS, lang: cur.lang, theme: cur.theme, updatedAt: now }
       const allTracking = mergeTracking(stateRef.current.tracking, cleanTracking(remote.tracking))
       const removedTracking = stamp(allTracking, allTracking.map((x) => ({ ...x, value: null }) as TrackingItem), now)
-      await syncApi.pushAll({ sessions: [], customPlans: [], settings: fresh, deletions: removed, tracking: removedTracking })
+      const { serverTime } = await syncApi.pushAll({ sessions: [], customPlans: [], settings: fresh, deletions: removed, tracking: removedTracking })
       setSessions([])
       setCustomPlans([])
       setDeletions({
@@ -572,7 +578,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         plans: { ...localDel.plans, ...removed.plans },
       })
       setSettings(fresh)
-      setTracking(removedTracking)
+      setTracking(settleTimes(removedTracking, removedTracking, serverTime))
       setActiveState(null)
       setSyncStatus('synced')
       setSyncError(null)

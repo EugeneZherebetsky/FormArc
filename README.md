@@ -63,7 +63,7 @@ The Android app signs in to the same accounts and uses the same `/api/*` routes 
 - Without `createAccount`, an unknown Google account gets `404` with code `account_not_found`, so the app can offer to link an existing password account first. To link, sign in with the password, then send the Google token with the bearer token.
 - A token expires after 90 days without use.
 - `GOOGLE_MOBILE_CLIENT_IDS` in `wrangler.jsonc` lists the client IDs that Google ID tokens may be issued to. Each is a **Web application** client ID, the app's `google_web_client_id` in `res/values/strings.xml`.
-- Programs and body data are `tracking` items: `{ kind, id, updatedAt, value }`, with `value: null` for a deleted one. `kind` is `program` (value: the program) or `body` (id: `2027-01-04.weight`, value: a number in kg, km or cm). `GET /api/sync` returns them, and `POST /api/sync/push` (`tracking`) and `POST /api/tracking` (`items`) save them. The newest version of each item wins.
+- Programs and body data are `tracking` items: `{ kind, id, updatedAt, value }`, with `value: null` for a deleted one. `kind` is `program` (value: the program) or `body` (id: `2027-01-04.weight`, value: a number in kg, km or cm). `GET /api/sync` returns them, and `POST /api/sync/push` (`tracking`) and `POST /api/tracking` (`items`) save them. The newest version of each item wins. Times ahead of the server clock are stored as `serverTime` from the reply, so a client must take that time over for the items it sent.
 - `POST /api/sync/push` keeps the newest version of plans and settings (`updatedAt`). It returns `rejected` (items it could not save), `stale` (the server has a newer version) and `skippedPlans` (over the limit of 10).
 
 ## MCP Server (AI Assistants & Bots)

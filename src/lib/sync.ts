@@ -128,7 +128,7 @@ export const syncApi = {
     }),
 
   saveTracking: (items: TrackingItem[]) =>
-    req<{ ok: boolean; applied?: boolean }>('/api/tracking', {
+    req<{ ok: boolean; applied?: boolean; serverTime: number }>('/api/tracking', {
       method: 'POST',
       body: JSON.stringify({ items }),
     }),
