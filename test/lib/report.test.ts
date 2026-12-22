@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { bestSet, buildReport, showWeight, storeWeight } from '../../src/lib/report'
+import { bestSet } from '../../src/lib/progression'
+import { buildReport, showWeight, storeWeight } from '../../src/lib/report'
 import type { Program } from '../../src/lib/tracking'
 import type { CustomPlan, Session, SetLog } from '../../src/lib/types'
 

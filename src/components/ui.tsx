@@ -137,7 +137,8 @@ export function LineChart({ values, labels }: { values: number[]; labels?: strin
   const span = max - min || 1
   const pts = values.map((v, i) => {
     const x = pad + (i * (w - pad * 2)) / (values.length - 1)
-    const y = h - pad - ((v - min) / span) * (h - pad * 2)
+    // Equal values make a line through the middle, not along the bottom.
+    const y = max === min ? h / 2 : h - pad - ((v - min) / span) * (h - pad * 2)
     return [x, y] as const
   })
   const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ')

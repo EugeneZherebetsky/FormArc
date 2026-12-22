@@ -74,5 +74,78 @@
       ] }],
       "start": [[35, 35], [14, 14]], "edited": [35, 14]
     }
+  ],
+  "nextLoads": [
+    { "from": { "kg": 16 }, "to": { "kg": 18.5 } },
+    { "from": { "kg": 10 }, "to": { "kg": 12.5 } },
+    { "from": { "kg": 8 }, "to": { "kg": 9 } },
+    { "from": { "lb": 35 }, "to": { "lb": 40 } },
+    { "from": { "lb": 15 }, "to": { "lb": 17.5 } },
+    { "from": { "kg": 1000 }, "to": null },
+    { "from": { "kg": 0 }, "to": null },
+    { "from": { "band": 2 }, "to": { "band": 3 } },
+    { "from": { "band": 5 }, "to": null },
+    { "from": { "bodyweight": true }, "to": null }
+  ],
+  "progressions": [
+    {
+      "name": "every set at the top", "repMax": 12, "start": [{ "kg": 16 }, { "kg": 16 }],
+      "last": [{ "kg": 16, "reps": 12 }, { "kg": 16, "reps": 13 }], "to": [{ "kg": 18.5 }, { "kg": 18.5 }], "accepted": false
+    },
+    {
+      "name": "one set below the top", "repMax": 12, "start": [{ "kg": 16 }, { "kg": 16 }],
+      "last": [{ "kg": 16, "reps": 12 }, { "kg": 16, "reps": 11 }], "none": true
+    },
+    {
+      "name": "each set has its own load", "repMax": 8, "start": [{ "kg": 8 }, { "kg": 20 }],
+      "last": [{ "kg": 8, "reps": 8 }, { "kg": 20, "reps": 8 }], "to": [{ "kg": 9 }, { "kg": 22.5 }], "accepted": false
+    },
+    {
+      "name": "suggested load taken", "repMax": 12, "start": [{ "band": 3 }, { "band": 3 }],
+      "last": [{ "band": 2, "reps": 12 }, { "band": 2, "reps": 12 }], "to": [{ "band": 3 }, { "band": 3 }], "accepted": true
+    },
+    {
+      "name": "another load chosen", "repMax": 12, "start": [{ "kg": 14 }, { "kg": 14 }],
+      "last": [{ "kg": 16, "reps": 12 }, { "kg": 16, "reps": 12 }], "none": true
+    },
+    {
+      "name": "another kind of load chosen", "repMax": 12, "start": [{ "band": 2 }, { "band": 2 }],
+      "last": [{ "kg": 2, "reps": 12 }, { "kg": 2, "reps": 12 }], "none": true
+    },
+    {
+      "name": "more sets than last time", "repMax": 12, "start": [{ "kg": 16 }, { "kg": 16 }, { "kg": 16 }],
+      "last": [{ "kg": 16, "reps": 12 }, { "kg": 16, "reps": 12 }], "none": true
+    },
+    {
+      "name": "bodyweight has no heavier load to name", "repMax": 12, "start": [{ "bodyweight": true }, { "bodyweight": true }],
+      "last": [{ "bodyweight": true, "reps": 12 }, { "bodyweight": true, "reps": 12 }], "to": null, "accepted": false
+    }
+  ],
+  "trends": [
+    {
+      "name": "heavier with fewer repetitions",
+      "workouts": [[{ "kg": 12, "reps": 12 }, { "kg": 12, "reps": 12 }], [{ "kg": 14, "reps": 8 }, { "kg": 16, "reps": 9 }]],
+      "kind": "weight", "totals": [24, 17], "tops": [12, 16]
+    },
+    {
+      "name": "only the kind of load used last",
+      "workouts": [[{ "band": 4, "reps": 10 }], [{ "kg": 10, "reps": 10 }], [{ "kg": 12, "reps": 8 }]],
+      "kind": "weight", "totals": [10, 10, 8], "tops": [null, 10, 12]
+    },
+    {
+      "name": "a weight after band sets in the last workout",
+      "workouts": [[{ "kg": 10, "reps": 10 }], [{ "band": 3, "reps": 12 }, { "kg": 12, "reps": 8 }]],
+      "kind": "weight", "totals": [10, 20], "tops": [10, 12]
+    },
+    {
+      "name": "pounds shown in kilograms",
+      "workouts": [[{ "lb": 44, "reps": 10 }], [{ "kg": 22, "reps": 10 }]],
+      "kind": "weight", "totals": [10, 10], "tops": [20, 22]
+    },
+    {
+      "name": "bands",
+      "workouts": [[{ "band": 2, "reps": 12 }, { "band": 1, "reps": 15 }], [{ "band": 3, "reps": 10 }]],
+      "kind": "band", "totals": [27, 10], "tops": [2, 3]
+    }
   ]
 }

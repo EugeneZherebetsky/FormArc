@@ -159,54 +159,11 @@ export function withCarriedLoads(plan: CustomPlan, sessions: Session[]): CustomP
   }
 }
 
-export function historyFor(sessions: Session[], exerciseId: ExerciseId) {
-  const target = canonicalExerciseId(exerciseId)
-  const points: { at: number; totalReps: number; bestReps: number; band: number; sets: number }[] = []
-  for (const s of sessions) {
-    for (const e of s.exercises) {
-      if (canonicalExerciseId(e.exerciseId) !== target) continue
-      const done = e.sets.filter((x) => x.done)
-      if (!done.length) continue
-      points.push({
-        at: s.startedAt,
-        totalReps: done.reduce((a, x) => a + x.reps, 0),
-        bestReps: Math.max(...done.map((x) => x.reps)),
-        band: Math.max(...done.map((x) => x.band)),
-        sets: done.length,
-      })
-    }
-  }
-  return points
-}
-
 /** The guide: "Once you hit the top of the rep range on every set, make it harder." */
 export function hitTopOfRange(log: ExerciseLog, repMax: number): boolean {
   if (log.timed) return false
   const done = log.sets.filter((s) => s.done)
   return done.length >= 2 && done.length === log.sets.length && done.every((s) => s.reps >= repMax)
-}
-
-export interface ProgressHint {
-  exerciseId: ExerciseId
-  planName: string
-}
-
-/** Exercises in the user's plans that were done at the top of the rep range last time. */
-export function progressHints(sessions: Session[], customPlans: CustomPlan[]): ProgressHint[] {
-  const out: ProgressHint[] = []
-  const seen = new Set<ExerciseId>()
-  for (const plan of customPlans) {
-    for (const item of plan.items) {
-      const id = canonicalExerciseId(item.exerciseId)
-      if (seen.has(id)) continue
-      seen.add(id)
-      const last = lastLogFor(sessions, id)
-      if (last && last.log.sets.length >= item.sets && hitTopOfRange(last.log, item.repMax)) {
-        out.push({ exerciseId: id, planName: plan.name })
-      }
-    }
-  }
-  return out
 }
 
 export function sessionsInWeek(sessions: Session[], weekStart: Date): Session[] {
