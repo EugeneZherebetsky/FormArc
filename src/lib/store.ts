@@ -33,6 +33,9 @@ export interface Store {
   login: (username: string, password: string) => Promise<{ ok: boolean; message: string }>
   register: (username: string, password: string, displayName?: string) => Promise<{ ok: boolean; message: string }>
   logout: () => Promise<void>
+  /** Workouts saved on this device while signed out that the account doesn't have. */
+  guestWorkouts: Session[]
+  addGuestWorkouts: () => Promise<{ ok: boolean; message: string }>
   syncNow: () => Promise<{ ok: boolean; message: string }>
   importData: (data: unknown) => { imported: number; dropped: number }
   /** Clears this device only. Synced data returns at the next sync. */
@@ -59,6 +62,19 @@ export function storageKeys(userId: string | null) {
     active: `${prefix}.active.v1`,
     tracking: `${prefix}.tracking.v1`,
   } as const
+}
+
+const LAST_USER_KEY = 'bandfit.lastUser.v1'
+
+/** The account last confirmed by the server, so that its data can be opened without a connection. */
+export function readLastUser(): AuthUser | null {
+  const v = readJSON<Partial<AuthUser> | null>(LAST_USER_KEY, null)
+  return v && typeof v.id === 'string' && v.id && typeof v.username === 'string' && typeof v.displayName === 'string' ? (v as AuthUser) : null
+}
+
+export function writeLastUser(user: AuthUser | null): void {
+  if (user) localStorage.setItem(LAST_USER_KEY, JSON.stringify(user))
+  else localStorage.removeItem(LAST_USER_KEY)
 }
 
 export function readJSON<T>(key: string, fallback: T): T {

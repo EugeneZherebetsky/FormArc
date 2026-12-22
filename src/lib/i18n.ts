@@ -63,6 +63,14 @@ export function localizePhase(phase: Phase, lang: Language): Phase {
   return { ...phase, ...PHASES_RU[phase.id] }
 }
 
+/** Shown while a signed-in user has no connection to the server. */
+export function offlineText(t: (en: string, ru: string) => string): string {
+  return t(
+    'Can’t reach the server. Your changes are saved on this device and will sync when the connection is back.',
+    'Нет связи с сервером. Изменения сохраняются на этом устройстве и синхронизируются, когда связь появится.',
+  )
+}
+
 export function bandLabelL(b: number, lang: Language): string {
   if (lang === 'ru') return BAND_LEVELS_RU[b]?.label ?? '—'
   return BAND_LEVELS[b]?.label ?? '—'

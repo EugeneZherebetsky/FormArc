@@ -1,7 +1,7 @@
 import { getAnyExercise } from '../data/catalog'
 import { WORKOUTS, toBlocks } from '../data/program'
 import type { Slot } from '../data/program'
-import { isRecoverWeek, lastLogFor, resolveExercise, setsFor, weekInfo } from './progress'
+import { carriedSets, isRecoverWeek, lastLogFor, resolveExercise, setsFor, weekInfo } from './progress'
 import type { CustomPlan, ExerciseLog, Session, SessionKind, Settings, WorkoutId } from './types'
 
 export type Stage = 'safety' | 'warmup' | 'main' | 'cooldown' | 'finish'
@@ -154,11 +154,22 @@ export function createCustomSession(
     const item = plan.items[idx]
     const last = lastLogFor(sessions, slot.exerciseId, { skipRecover: true }) ?? lastLogFor(sessions, slot.exerciseId)
     const ex = getAnyExercise(slot.exerciseId)
+    const carried = carriedSets(sessions, plan, idx)
     return {
       slotId: slot.label,
       exerciseId: slot.exerciseId,
       ...(slot.timed ? { timed: true } : {}),
       sets: Array.from({ length: slot.maxSets }, (_, k) => {
+        if (carried) {
+          const { reps, loadType, band, weight, weightUnit } = carried[Math.min(k, carried.length - 1)]
+          return {
+            reps,
+            ...(loadType ? { loadType } : {}),
+            band,
+            ...(weight ? { weight, weightUnit: weightUnit ?? settings.weightUnit } : {}),
+            done: false,
+          }
+        }
         const prev = last?.log.sets[Math.min(k, last.log.sets.length - 1)]
         const inferredLoadType =
           item.loadType ??

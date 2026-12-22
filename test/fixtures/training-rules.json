@@ -30,5 +30,49 @@
     { "items": [{ "sets": 4, "repMin": 6, "repMax": 8, "rest": 90, "per": "", "timed": false }], "minutes": 18 },
     { "items": [{ "sets": 3, "repMin": 10, "repMax": 12, "rest": 60, "per": "side", "timed": false }], "minutes": 17 },
     { "items": [{ "sets": 2, "repMin": 30, "repMax": 45, "rest": 30, "per": "side", "timed": true }], "minutes": 14 }
+  ],
+  "planLoads": [
+    {
+      "name": "heavier than the plan",
+      "plan": { "savedAt": 100, "items": [{ "exerciseId": "squat", "weight": 12 }] },
+      "workouts": [{ "at": 200, "week": 3, "exercises": [{ "exerciseId": "squat", "sets": [[16, true], [16, true]] }] }],
+      "start": [[16, 16]], "edited": [16]
+    },
+    {
+      "name": "plan changed after the workout",
+      "plan": { "savedAt": 300, "items": [{ "exerciseId": "squat", "weight": 12 }] },
+      "workouts": [{ "at": 200, "week": 3, "exercises": [{ "exerciseId": "squat", "sets": [[16, true], [16, true]] }] }],
+      "start": [[12, 12]], "edited": [12]
+    },
+    {
+      "name": "another plan uses its own load",
+      "plan": { "savedAt": 100, "items": [{ "exerciseId": "squat", "weight": 12 }] },
+      "workouts": [{ "at": 200, "week": 3, "otherPlan": true, "exercises": [{ "exerciseId": "squat", "sets": [[40, true], [40, true]] }] }],
+      "start": [[12, 12]], "edited": [12]
+    },
+    {
+      "name": "recover week does not count",
+      "plan": { "savedAt": 100, "items": [{ "exerciseId": "squat", "weight": 12 }] },
+      "workouts": [
+        { "at": 200, "week": 7, "exercises": [{ "exerciseId": "squat", "sets": [[20, true], [20, true]] }] },
+        { "at": 300, "week": 8, "exercises": [{ "exerciseId": "squat", "sets": [[10, true], [10, true]] }] }
+      ],
+      "start": [[20, 20]], "edited": [20]
+    },
+    {
+      "name": "sets that were not done do not count",
+      "plan": { "savedAt": 100, "items": [{ "exerciseId": "squat", "weight": 12 }] },
+      "workouts": [{ "at": 200, "week": 3, "exercises": [{ "exerciseId": "squat", "sets": [[12, false], [14, true], [16, true]] }] }],
+      "start": [[14, 16]], "edited": [16]
+    },
+    {
+      "name": "the same exercise twice in a plan",
+      "plan": { "savedAt": 100, "items": [{ "exerciseId": "squat", "weight": 30 }, { "exerciseId": "squat", "weight": 12 }] },
+      "workouts": [{ "at": 200, "week": 3, "exercises": [
+        { "exerciseId": "squat", "sets": [[35, true], [35, true]] },
+        { "exerciseId": "squat", "sets": [[14, true], [14, true]] }
+      ] }],
+      "start": [[35, 35], [14, 14]], "edited": [35, 14]
+    }
   ]
 }

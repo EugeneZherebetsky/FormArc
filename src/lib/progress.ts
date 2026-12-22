@@ -2,7 +2,7 @@ import { canonicalExerciseId } from '../data/catalog'
 import { getExercise } from '../data/exercises'
 import { PHASES, WORKOUTS, slotKey, toBlocks } from '../data/program'
 import type { Phase, PhaseId, Slot } from '../data/program'
-import type { CustomPlan, CustomPlanItem, ExerciseId, ExerciseLog, Session, Settings, WorkoutId } from './types'
+import type { CustomPlan, CustomPlanItem, ExerciseId, ExerciseLog, Session, SetLog, Settings, WorkoutId } from './types'
 
 const DAY = 86_400_000
 
@@ -118,6 +118,45 @@ export function lastLogFor(
     if (log) return { log, session: s }
   }
   return null
+}
+
+/**
+ * The finished sets of a plan's exercise from the last workout with that plan, when their load is newer
+ * than the plan itself. A plan edited since then sets the load again. Recover weeks use lighter loads and
+ * don't count. Other plans don't count either: the same exercise can be heavy in one and light in another.
+ */
+export function carriedSets(sessions: Session[], plan: Pick<CustomPlan, 'id' | 'items' | 'updatedAt'>, index: number): SetLog[] | null {
+  const target = canonicalExerciseId(plan.items[index].exerciseId)
+  const isTarget = (e: { exerciseId: ExerciseId }) => canonicalExerciseId(e.exerciseId) === target
+  // A plan can hold the same exercise more than once, each with its own load.
+  const nth = plan.items.slice(0, index).filter(isTarget).length
+  for (let i = sessions.length - 1; i >= 0; i--) {
+    const s = sessions[i]
+    if (s.planId !== plan.id || s.endedAt < plan.updatedAt || isRecoverWeek(s.week)) continue
+    const done = s.exercises.filter(isTarget)[nth]?.sets.filter((x) => x.done) ?? []
+    if (done.length > 0) return done
+  }
+  return null
+}
+
+/**
+ * The plan with the loads its next workout starts with. The editor and backups use it, so that saving a
+ * plan for another reason doesn't bring back old loads.
+ */
+export function withCarriedLoads(plan: CustomPlan, sessions: Session[]): CustomPlan {
+  return {
+    ...plan,
+    items: plan.items.map((item, i) => {
+      const set = carriedSets(sessions, plan, i)?.at(-1)
+      if (!set) return item
+      const { loadType: _type, band: _band, weight: _weight, weightUnit: _unit, ...rest } = item
+      if (set.loadType === 'bodyweight') return { ...rest, loadType: 'bodyweight' }
+      if (set.weight) return { ...rest, loadType: 'weight', band: set.band, weight: set.weight, weightUnit: set.weightUnit ?? 'kg' }
+      // The Android app can log 0 kg, which arrives here as weight mode without a weight.
+      if (set.loadType === 'weight') return { ...rest, loadType: 'weight', band: set.band }
+      return { ...rest, loadType: 'band', band: set.band }
+    }),
+  }
 }
 
 export function historyFor(sessions: Session[], exerciseId: ExerciseId) {

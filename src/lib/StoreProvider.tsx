@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { cleanPlans, cleanSessions, cleanSettings, parseBackup } from './backup'
-import { todayISO } from './progress'
-import { StoreContext, readJSON, storageKeys } from './store'
+import { todayISO, withCarriedLoads } from './progress'
+import { StoreContext, readJSON, readLastUser, storageKeys, writeLastUser } from './store'
 import type { Store } from './store'
 import type { ActiveSession } from './session'
-import { ApiError, countRejected, mergeSettings, syncApi } from './sync'
+import { ApiError, countRejected, isConnectionError, mergeSettings, syncApi } from './sync'
 import type { SyncDeletions } from './sync'
 import { applyToSchedule } from './programs'
 import { adoptTimes, bodyLogOf, cleanTracking, mergeTracking, programsOf, settleTimes, stamp, trackingToPush } from './tracking'
@@ -72,6 +72,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
   const [syncError, setSyncError] = useState<string | null>(null)
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null)
+  const [guestSessions, setGuestSessions] = useState<Session[]>([])
+
+  /** The open account, changed at once and not at the next render, so a slow reply can't reach another account. */
+  const accountRef = useRef<string | null>(null)
+  /** A change could not be sent. The next request that works is followed by a full sync. */
+  const unsentRef = useRef(false)
+  const reconnectingRef = useRef(false)
 
   const stateRef = useRef({ user, settings, sessions, customPlans, deletions, tracking })
   useEffect(() => {
@@ -114,15 +121,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [authLoading, userId, tracking])
 
   const handleSyncError = useCallback((err: unknown) => {
+    if (isConnectionError(err)) {
+      unsentRef.current = true
+      setSyncStatus('offline')
+      setSyncError(null)
+      return
+    }
     if (err instanceof ApiError) {
       if (err.status === 401) {
         setSyncStatus('unauthorized')
         setSyncError('Session expired. Please sign in again.')
-        return
-      }
-      if (err.status === 503) {
-        setSyncStatus('unconfigured')
-        setSyncError(err.message || 'Server DB not configured.')
         return
       }
       setSyncStatus('error')
@@ -133,8 +141,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSyncError(err instanceof Error ? err.message : 'Sync failed.')
   }, [])
 
+  /** Shows an account with the data saved on this device. The caller syncs it. */
+  const openAccount = useCallback((next: AuthUser, ns: ReturnType<typeof loadNamespace>) => {
+    accountRef.current = next.id
+    writeLastUser(next)
+    setUser(next)
+    setSettings(ns.settings)
+    setSessions(ns.sessions)
+    setCustomPlans(ns.customPlans)
+    setDeletions(ns.deletions)
+    setActiveState(ns.active)
+    setTracking(ns.tracking)
+    setGuestSessions(loadNamespace(null).sessions)
+  }, [])
+
   const syncWithLocal = useCallback(
-    async (local: {
+    async (accountId: string, saved: {
       settings: Settings
       sessions: Session[]
       customPlans: CustomPlan[]
@@ -145,6 +167,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setSyncError(null)
       try {
         const remote = await syncApi.pull()
+        if (accountRef.current !== accountId) return { ok: false, message: 'Sync failed.' }
+        // Merge what is on the screen now: a workout may have been saved during the download.
+        const local = stateRef.current.user?.id === accountId ? stateRef.current : saved
+        // This sync covers every change up to here. A later one that can't be sent sets it again.
+        unsentRef.current = false
         const remoteSessions = cleanSessions(remote.sessions).sessions
         const remotePlans = cleanPlans(remote.customPlans)
         const remoteSettings = remote.settings ? cleanSettings(remote.settings) : null
@@ -234,6 +261,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           notSaved = countRejected(pushed.rejected)
         }
 
+        if (accountRef.current !== accountId) return { ok: false, message: 'Sync failed.' }
+        if (unsentRef.current) {
+          setSyncStatus('offline')
+          return { ok: false, message: 'Some changes are not synced yet.' }
+        }
         setSyncStatus('synced')
         setLastSyncedAt(Date.now())
         if (skippedPlans > 0) {
@@ -248,7 +280,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         return { ok: true, message: `Synced ${mergedSessions.length} sessions & ${mergedPlans.length} custom plans.` }
       } catch (err) {
-        handleSyncError(err)
+        if (accountRef.current === accountId) {
+          unsentRef.current = true
+          handleSyncError(err)
+        }
         return { ok: false, message: err instanceof Error ? err.message : 'Sync failed.' }
       }
     },
@@ -256,8 +291,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   )
 
   const syncNow = useCallback(async () => {
-    if (!stateRef.current.user) return { ok: false, message: 'Sign in to sync with the server.' }
-    return syncWithLocal(stateRef.current)
+    const id = stateRef.current.user?.id
+    if (!id) return { ok: false, message: 'Sign in to sync with the server.' }
+    return syncWithLocal(id, stateRef.current)
   }, [syncWithLocal])
 
   const [isNewGoogleSignup] = useState(() => new URLSearchParams(window.location.search).get('auth') === 'google_created')
@@ -295,16 +331,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                   }
                 })()
               : existingNs
-          setUser(me)
-          applyNamespace(seed)
+          openAccount(me, seed)
           setAuthLoading(false)
-          await syncWithLocal(seed)
+          await syncWithLocal(me.id, seed)
           return
         }
+        writeLastUser(null)
         applyNamespace(loadNamespace(null))
       } catch {
-        // Offline or Vite-only static dev server without Worker API: fall back to guest local mode.
-        if (!cancelled) applyNamespace(loadNamespace(null))
+        if (cancelled) return
+        const lastUser = readLastUser()
+        if (lastUser) {
+          // No connection doesn't mean signed out: open the account's data saved on this device.
+          openAccount(lastUser, loadNamespace(lastUser.id))
+          unsentRef.current = true
+          setSyncStatus('offline')
+        } else {
+          // Never signed in here, or the Vite dev server without the Worker API.
+          applyNamespace(loadNamespace(null))
+        }
       } finally {
         if (!cancelled) setAuthLoading(false)
       }
@@ -312,27 +357,66 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [syncWithLocal, isNewGoogleSignup])
+  }, [openAccount, syncWithLocal, isNewGoogleSignup])
+
+  /** Tries again after a lost connection. */
+  const reconnect = useCallback(async () => {
+    const id = accountRef.current
+    if (!id || reconnectingRef.current) return
+    reconnectingRef.current = true
+    try {
+      const { user: me, googleEnabled } = await syncApi.me()
+      if (accountRef.current !== id) return
+      setGoogleAuthEnabled(Boolean(googleEnabled))
+      if (!me) {
+        // Keep the data on the screen: a workout may be running. Signing in again sends it.
+        setSyncStatus('unauthorized')
+        setSyncError('Session expired. Please sign in again.')
+      } else if (me.id !== id) {
+        // Another account was opened in another tab.
+        const ns = loadNamespace(me.id)
+        openAccount(me, ns)
+        await syncWithLocal(me.id, ns)
+      } else {
+        writeLastUser(me)
+        setUser(me)
+        await syncWithLocal(id, stateRef.current)
+      }
+    } catch {
+      // Still no connection.
+    } finally {
+      reconnectingRef.current = false
+    }
+  }, [openAccount, syncWithLocal])
+
+  useEffect(() => {
+    if (syncStatus !== 'offline') return
+    const retry = () => {
+      if (document.visibilityState === 'visible') void reconnect()
+    }
+    window.addEventListener('online', retry)
+    document.addEventListener('visibilitychange', retry)
+    const timer = window.setInterval(retry, 30_000)
+    return () => {
+      window.removeEventListener('online', retry)
+      document.removeEventListener('visibilitychange', retry)
+      window.clearInterval(timer)
+    }
+  }, [syncStatus, reconnect])
 
   const login = useCallback(
     async (username: string, password: string): Promise<{ ok: boolean; message: string }> => {
       try {
         const { user: loggedIn } = await syncApi.login(username, password)
         const ns = loadNamespace(loggedIn.id)
-        setUser(loggedIn)
-        setSettings(ns.settings)
-        setSessions(ns.sessions)
-        setCustomPlans(ns.customPlans)
-        setDeletions(ns.deletions)
-        setActiveState(ns.active)
-        setTracking(ns.tracking)
-        const res = await syncWithLocal(ns)
+        openAccount(loggedIn, ns)
+        const res = await syncWithLocal(loggedIn.id, ns)
         return res.ok ? { ok: true, message: `Signed in as @${loggedIn.username}` } : res
       } catch (err) {
         return { ok: false, message: err instanceof Error ? err.message : 'Sign in failed.' }
       }
     },
-    [syncWithLocal],
+    [openAccount, syncWithLocal],
   )
 
   const register = useCallback(
@@ -351,20 +435,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               tracking: guest.tracking,
             }
           : loadNamespace(created.id)
-        setUser(created)
-        setSettings(seed.settings)
-        setSessions(seed.sessions)
-        setCustomPlans(seed.customPlans)
-        setDeletions(seed.deletions)
-        setActiveState(seed.active)
-        setTracking(seed.tracking)
-        const res = await syncWithLocal(seed)
+        openAccount(created, seed)
+        const res = await syncWithLocal(created.id, seed)
         return res.ok ? { ok: true, message: `Welcome, ${created.displayName}!` } : res
       } catch (err) {
         return { ok: false, message: err instanceof Error ? err.message : 'Sign up failed.' }
       }
     },
-    [syncWithLocal],
+    [openAccount, syncWithLocal],
   )
 
   const logout = useCallback(async () => {
@@ -374,6 +452,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Even if offline, clear local signed-in view.
     }
     const guest = loadNamespace(null)
+    accountRef.current = null
+    unsentRef.current = false
+    writeLastUser(null)
+    setGuestSessions([])
     setUser(null)
     setSettings(guest.settings)
     setSessions(guest.sessions)
@@ -388,7 +470,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const runRemote = useCallback(
     (fn: () => Promise<unknown>) => {
-      if (!stateRef.current.user) return
+      const id = stateRef.current.user?.id
+      if (!id) return
       void fn()
         .then((res) => {
           // Another device saved a newer version: download it instead of keeping this one.
@@ -396,11 +479,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             void syncNow()
             return
           }
+          // The connection is back, but earlier changes are still only on this device.
+          if (unsentRef.current) {
+            void syncNow()
+            return
+          }
           setSyncStatus('synced')
           setLastSyncedAt(Date.now())
           setSyncError(null)
         })
-        .catch(handleSyncError)
+        .catch((err: unknown) => {
+          if (accountRef.current === id) handleSyncError(err)
+        })
     },
     [handleSyncError, syncNow],
   )
@@ -523,7 +613,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const backup = parseBackup(data)
       setSessions(backup.sessions)
       // Restoring a backup is a change made now, whatever times the file carries.
-      const importedPlans = backup.customPlans.map((p) => ({ ...p, updatedAt: Date.now() }))
+      const importedPlans = backup.customPlans.map((p) => ({ ...withCarriedLoads(p, backup.sessions), updatedAt: Date.now() }))
       if (importedPlans.length > 0) setCustomPlans(importedPlans)
       const importedSettings = backup.settings ? { ...backup.settings, updatedAt: Date.now() } : null
       if (importedSettings) setSettings(importedSettings)
@@ -590,6 +680,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [handleSyncError])
 
+  const guestWorkouts = useMemo(
+    () => (user ? guestSessions.filter((g) => !(g.id in deletions.sessions) && !sessions.some((s) => s.id === g.id)) : []),
+    [user, guestSessions, deletions, sessions],
+  )
+
+  const addGuestWorkouts = useCallback(async () => {
+    const id = accountRef.current
+    if (!id) return { ok: false, message: 'Sign in to sync with the server.' }
+    const next = { ...stateRef.current, sessions: [...stateRef.current.sessions, ...guestWorkouts].sort((a, b) => a.startedAt - b.startedAt) }
+    // Updated here too, because the sync reads it before the next render.
+    stateRef.current = next
+    setSessions(next.sessions)
+    const res = await syncWithLocal(id, next)
+    if (res.ok) {
+      // Other accounts on this device must not be offered the same workouts.
+      localStorage.setItem(storageKeys(null).sessions, '[]')
+      setGuestSessions([])
+    }
+    return res
+  }, [guestWorkouts, syncWithLocal])
+
   const programs = useMemo(() => programsOf(tracking), [tracking])
   const body = useMemo(() => bodyLogOf(tracking), [tracking])
 
@@ -620,6 +731,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       login,
       register,
       logout,
+      guestWorkouts,
+      addGuestWorkouts,
       syncNow,
       importData,
       resetAll,
@@ -650,6 +763,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       login,
       register,
       logout,
+      guestWorkouts,
+      addGuestWorkouts,
       syncNow,
       importData,
       resetAll,
