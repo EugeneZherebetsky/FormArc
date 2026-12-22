@@ -2,7 +2,9 @@
 // Change both copies together.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import rules from '../fixtures/training-rules.json'
-import { estimateCustomMinutes, hitTopOfRange, parseISO, phaseForPlanWeek, planWeekFor, progressHints, weekInfo, weekStreak } from '../../src/lib/progress'
+import { estimateCustomMinutes, hitTopOfRange, parseISO, phaseForPlanWeek, planWeekFor, progressHints, weekInfo, weekStreak, withCarriedLoads } from '../../src/lib/progress'
+import { createCustomSession } from '../../src/lib/session'
+import { DEFAULT_SETTINGS } from '../../src/lib/types'
 import type { CustomPlan, CustomPlanItem, ExerciseLog, Session } from '../../src/lib/types'
 
 const log = (exerciseId: string, sets: [number, boolean][], timed = false): ExerciseLog => ({
@@ -37,6 +39,45 @@ describe('shared training rules', () => {
 
   it.each(rules.minutes)('estimates $minutes minutes', ({ items, minutes }) => {
     expect(estimateCustomMinutes(items as CustomPlanItem[])).toBe(minutes)
+  })
+})
+
+describe('loads a plan starts with', () => {
+  const planOf = (savedAt: number, items: Partial<CustomPlanItem>[]): CustomPlan => ({
+    id: 'p', name: 'Plan', createdAt: 1, updatedAt: savedAt,
+    items: items.map((x) => ({ exerciseId: 'squat', sets: 2, repMin: 8, repMax: 12, per: '', rest: 60, ...x })),
+  })
+  const workout = (at: number, planId: string, exercises: ExerciseLog[], week = 3): Session => ({
+    id: `w${at}`, workout: 'Custom', planId, startedAt: at - 10, endedAt: at, durationSec: 1, week, warmupDone: true, cooldownDone: true, exercises,
+  })
+  const start = (plan: CustomPlan, sessions: Session[]) => createCustomSession(plan, sessions, DEFAULT_SETTINGS, 1, 1).exercises.map((e) => e.sets)
+
+  it.each(rules.planLoads)('$name', ({ plan: p, workouts, start: expected, edited }) => {
+    const plan = planOf(p.savedAt, p.items.map((x) => ({ ...x, loadType: 'weight', weightUnit: 'kg' })))
+    const sessions = workouts.map((w) =>
+      workout(w.at, 'otherPlan' in w && w.otherPlan ? 'other' : 'p', w.exercises.map((e, i) => ({
+        slotId: String(i + 1),
+        exerciseId: e.exerciseId,
+        sets: (e.sets as [number, boolean][]).map(([weight, done]) => ({ reps: 10, band: 0, weight, weightUnit: 'kg', done })),
+      })), w.week),
+    )
+    expect(start(plan, sessions).map((sets) => sets.map((s) => s.weight))).toEqual(expected)
+    expect(withCarriedLoads(plan, sessions).items.map((x) => x.weight)).toEqual(edited)
+  })
+
+  it('keeps a heavier band and a changed kind of load', () => {
+    const plan = planOf(100, [{ loadType: 'band', band: 1 }, { exerciseId: 'push-up', loadType: 'bodyweight' }])
+    const done = [
+      workout(200, 'p', [
+        { slotId: '1', exerciseId: 'squat', sets: [{ reps: 9, band: 3, done: true }] },
+        { slotId: '2', exerciseId: 'push-up', sets: [{ reps: 8, band: 0, weight: 5, weightUnit: 'kg', done: true }] },
+      ]),
+    ]
+    expect(start(plan, done)).toEqual([
+      [{ reps: 9, band: 3, done: false }, { reps: 9, band: 3, done: false }],
+      [{ reps: 8, band: 0, weight: 5, weightUnit: 'kg', done: false }, { reps: 8, band: 0, weight: 5, weightUnit: 'kg', done: false }],
+    ])
+    expect(withCarriedLoads(plan, done).items).toMatchObject([{ loadType: 'band', band: 3 }, { loadType: 'weight', weight: 5 }])
   })
 })
 
