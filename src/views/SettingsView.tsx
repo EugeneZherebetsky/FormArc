@@ -28,6 +28,7 @@ export function SettingsView({ onToast }: { onToast: (msg: string) => void }) {
     settings,
     sessions,
     customPlans,
+    tracking,
     syncStatus,
     syncError,
     lastSyncedAt,
@@ -91,7 +92,7 @@ export function SettingsView({ onToast }: { onToast: (msg: string) => void }) {
   }
 
   const exportJSON = () => {
-    const payload = { version: 2, exportedAt: new Date().toISOString(), settings, sessions, customPlans }
+    const payload = { version: 2, exportedAt: new Date().toISOString(), settings, sessions, customPlans, tracking: tracking.filter((x) => x.value !== null) }
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -499,8 +500,8 @@ export function SettingsView({ onToast }: { onToast: (msg: string) => void }) {
               if (
                 window.confirm(
                   t(
-                    'Erase all local workouts, custom plans, and reset settings on this device?',
-                    'Удалить все локальные тренировки, свои планы и сбросить настройки на этом устройстве?',
+                    'Erase all local workouts, custom plans, programs and body data, and reset settings on this device?',
+                    'Удалить все локальные тренировки, свои планы, программы и замеры и сбросить настройки на этом устройстве?',
                   ),
                 )
               ) {
@@ -527,8 +528,8 @@ export function SettingsView({ onToast }: { onToast: (msg: string) => void }) {
                   if (
                     window.confirm(
                       t(
-                        'Permanently delete all workouts, custom plans and your schedule, and reset settings, in your account and on every synced device? Only your language and theme are kept. This cannot be undone.',
-                        'Навсегда удалить все тренировки, планы и расписание и сбросить настройки в аккаунте и на всех устройствах? Сохранятся только язык и тема. Это нельзя отменить.',
+                        'Permanently delete all workouts, custom plans, programs, body data and your schedule, and reset settings, in your account and on every synced device? Only your language and theme are kept. This cannot be undone.',
+                        'Навсегда удалить все тренировки, планы, программы, замеры и расписание и сбросить настройки в аккаунте и на всех устройствах? Сохранятся только язык и тема. Это нельзя отменить.',
                       ),
                     )
                   ) {

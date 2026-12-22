@@ -24,7 +24,7 @@ function dayKey(d: Date): string {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
 }
 
-export function HistoryView() {
+export function HistoryView({ onReport }: { onReport: () => void }) {
   const { user, sessions, deleteSession, settings, customPlans, updateSettings } = useStore()
   const { lang, t } = useI18n()
   useCatalog()
@@ -88,6 +88,9 @@ export function HistoryView() {
           <span className="eyebrow">{t('Training log', 'Журнал тренировок')}</span>
           <h1>{t('History', 'История')}</h1>
         </div>
+        <button type="button" className="btn btn-ghost" id="history-report" onClick={onReport}>
+          <Icon name="download" /> {t('Report', 'Отчёт')}
+        </button>
       </header>
 
       <section className="card card-pad stack">

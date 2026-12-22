@@ -7,6 +7,7 @@ import {
 } from '../data/exercises.ru'
 import type { Exercise, MuscleGroup } from '../data/exercises'
 import type { Phase, Slot } from '../data/program'
+import { parseISODate } from './schedule'
 import { useStore } from './store'
 import { BAND_LEVELS } from './types'
 import type { Language, SetLog, Settings, WeightUnit } from './types'
@@ -123,6 +124,18 @@ export function fmtDurationL(totalSec: number, lang: Language): string {
   }
   if (m < 60) return `${m} min`
   return `${Math.floor(m / 60)} h ${m % 60} min`
+}
+
+const localeOf = (lang: Language) => (lang === 'ru' ? 'ru-RU' : 'en-US')
+
+/** A calendar date (yyyy-mm-dd) such as "Mon, Jan 4". */
+export function fmtDay(iso: string, lang: Language, opts: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' }): string {
+  return parseISODate(iso).toLocaleDateString(localeOf(lang), opts)
+}
+
+/** Two calendar dates such as "Jan 4 – 10". */
+export function fmtRange(from: string, to: string, lang: Language): string {
+  return new Intl.DateTimeFormat(localeOf(lang), { month: 'short', day: 'numeric' }).formatRange(parseISODate(from), parseISODate(to))
 }
 
 export function useI18n() {

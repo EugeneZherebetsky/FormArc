@@ -5,6 +5,7 @@ import { CustomPlanSheet } from '../components/CustomPlanSheet'
 import { ExerciseSheet } from '../components/ExerciseSheet'
 import { GoogleButton } from '../components/GoogleButton'
 import { Icon } from '../components/Icon'
+import { BodySection, ProgramSection } from '../components/ProgressSections'
 import { ScheduleSheet } from '../components/ScheduleSheet'
 import { addDaysISO, dateToISO, formatScheduleDate, scheduledLabel } from '../lib/schedule'
 import {
@@ -26,16 +27,21 @@ import { useStore } from '../lib/store'
 import { fmtClock, useNow } from '../lib/timer'
 import type { CustomPlan, ExerciseId, ScheduledWorkout, WorkoutId } from '../lib/types'
 
+/** Scheduled workouts shown at first: a program can fill several months. */
+const SHORT_LIST = 5
+
 export function HomeView({
   onStart,
   onStartCustom,
   onResume,
   onToast,
+  onReport,
 }: {
   onStart: (w: WorkoutId) => void
   onStartCustom: (plan: CustomPlan) => void
   onResume: () => void
   onToast: (msg: string) => void
+  onReport: (programId: string | null) => void
 }) {
   const { user, authLoading, googleAuthEnabled, settings, sessions, customPlans, active, savePlan, deletePlan, updateSettings } =
     useStore()
@@ -46,6 +52,7 @@ export function HomeView({
   const [schedulingDate, setSchedulingDate] = useState<string | null>(null)
   const [authModal, setAuthModal] = useState<'login' | 'register' | null>(null)
   const [today] = useState(() => new Date())
+  const [allUpcoming, setAllUpcoming] = useState(false)
   const now = useNow(1000, !!active && active.pausedAt === null)
 
   const info = weekInfo(settings.programStart, today)
@@ -348,7 +355,7 @@ export function HomeView({
               </p>
             ) : (
               <div className="list" style={{ borderTop: '1px solid var(--line-soft)', paddingTop: 6 }}>
-                {upcomingScheduled.map((item) => {
+                {(allUpcoming ? upcomingScheduled : upcomingScheduled.slice(0, SHORT_LIST)).map((item) => {
                   const label = scheduledLabel(item, customPlans, lang)
                   const done = completedDates.has(item.date)
                   const isCustomMissing =
@@ -400,11 +407,19 @@ export function HomeView({
                     </div>
                   )
                 })}
+                {upcomingScheduled.length > SHORT_LIST && (
+                  <button type="button" className="btn btn-quiet" id="schedule-toggle" onClick={() => setAllUpcoming((v) => !v)}>
+                    {allUpcoming ? t('Show fewer', 'Свернуть') : t(`Show all ${upcomingScheduled.length}`, `Показать все: ${upcomingScheduled.length}`)}
+                  </button>
+                )}
               </div>
             )}
           </div>
         </section>
       )}
+
+      <ProgramSection onReport={onReport} onToast={onToast} />
+      <BodySection />
 
       <section className="stats" aria-label={t('Training summary', 'Сводка тренировок')}>
         <div className="card stat">

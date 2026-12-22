@@ -13,6 +13,7 @@ import { GuideView } from './views/GuideView'
 import { HistoryView } from './views/HistoryView'
 import { HomeView } from './views/HomeView'
 import { LibraryView } from './views/LibraryView'
+import { ReportView } from './views/ReportView'
 import { SettingsView } from './views/SettingsView'
 
 type Tab = 'home' | 'library' | 'history' | 'guide' | 'settings'
@@ -53,6 +54,7 @@ function AppShell() {
   const { lang, t } = useI18n()
   const [tab, setTab] = useState<Tab>('home')
   const [sessionOpen, setSessionOpen] = useState(false)
+  const [report, setReport] = useState<{ programId: string | null } | null>(null)
   const [toast, setToast] = useState<string | null>(() => initialAuthToast(lang))
   const [effectiveTheme, setEffectiveTheme] = useState<'light' | 'dark'>(() => resolveTheme(settings.theme))
 
@@ -141,6 +143,9 @@ function AppShell() {
     setSessionOpen(true)
   }
 
+  // The report replaces the whole app, so that printing the page prints only the report.
+  if (report) return <ReportView programId={report.programId} onClose={() => setReport(null)} />
+
   return (
     <div className="app">
       <nav className="nav" aria-label={t('Main navigation', 'Основная навигация')}>
@@ -223,10 +228,11 @@ function AppShell() {
                 onStartCustom={startCustomPlan}
                 onResume={() => setSessionOpen(true)}
                 onToast={showToast}
+                onReport={(programId) => setReport({ programId })}
               />
             )}
             {tab === 'library' && <LibraryView />}
-            {tab === 'history' && <HistoryView />}
+            {tab === 'history' && <HistoryView onReport={() => setReport({ programId: null })} />}
             {tab === 'guide' && <GuideView />}
             {tab === 'settings' && <SettingsView onToast={showToast} />}
           </>

@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { ActiveSession } from './session'
+import type { BodyDay, BodyLog, BodyMetric, Program, TrackingItem } from './tracking'
 import type { AuthUser, CustomPlan, Session, Settings, SyncStatus } from './types'
 
 export interface Store {
@@ -9,6 +10,11 @@ export interface Store {
   settings: Settings
   sessions: Session[]
   customPlans: CustomPlan[]
+  /** Newest start date first. */
+  programs: Program[]
+  body: BodyLog
+  /** Programs and body data as stored, for backups. */
+  tracking: TrackingItem[]
   active: ActiveSession | null
   syncStatus: SyncStatus
   syncError: string | null
@@ -19,6 +25,11 @@ export interface Store {
   deleteSession: (id: string) => void
   savePlan: (p: CustomPlan) => void
   deletePlan: (id: string) => void
+  /** Saves the program and puts its workouts in the schedule. Returns how many dates already had another workout. */
+  saveProgram: (p: Program) => { occupied: number }
+  deleteProgram: (id: string) => void
+  /** Saves values of one day. null removes a value. */
+  saveBody: (date: string, values: { [M in BodyMetric]?: BodyDay[M] | null }) => void
   login: (username: string, password: string) => Promise<{ ok: boolean; message: string }>
   register: (username: string, password: string, displayName?: string) => Promise<{ ok: boolean; message: string }>
   logout: () => Promise<void>
@@ -46,6 +57,7 @@ export function storageKeys(userId: string | null) {
     plans: `${prefix}.plans.v1`,
     deletions: `${prefix}.deletions.v1`,
     active: `${prefix}.active.v1`,
+    tracking: `${prefix}.tracking.v1`,
   } as const
 }
 

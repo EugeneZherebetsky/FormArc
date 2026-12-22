@@ -1,3 +1,4 @@
+import type { TrackingItem } from './tracking'
 import type { AuthUser, CustomPlan, Session, Settings } from './types'
 
 export interface HealthResponse {
@@ -16,6 +17,8 @@ export interface SyncPullResponse {
   customPlans: CustomPlan[]
   settings: Settings | null
   deletions?: SyncDeletions
+  /** Programs and body data. */
+  tracking?: TrackingItem[]
   serverTime: number
 }
 
@@ -34,10 +37,11 @@ export interface RejectedItems {
   sessions: string[]
   plans: string[]
   settings: boolean
+  tracking?: string[]
 }
 
 export function countRejected(rejected: RejectedItems | undefined): number {
-  return rejected ? rejected.sessions.length + rejected.plans.length + (rejected.settings ? 1 : 0) : 0
+  return rejected ? rejected.sessions.length + rejected.plans.length + (rejected.settings ? 1 : 0) + (rejected.tracking?.length ?? 0) : 0
 }
 
 export class ApiError extends Error {
@@ -89,7 +93,13 @@ export const syncApi = {
 
   pull: () => req<SyncPullResponse>('/api/sync', { method: 'GET' }),
 
-  pushAll: (payload: { sessions: Session[]; customPlans: CustomPlan[]; settings: Settings; deletions?: SyncDeletions }) =>
+  pushAll: (payload: {
+    sessions: Session[]
+    customPlans: CustomPlan[]
+    settings: Settings
+    deletions?: SyncDeletions
+    tracking?: TrackingItem[]
+  }) =>
     req<{ ok: boolean; applied: number; skippedPlans?: string[]; rejected?: RejectedItems; serverTime: number }>('/api/sync/push', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -115,6 +125,12 @@ export const syncApi = {
   deletePlan: (id: string) =>
     req<{ ok: boolean; id: string; deletedAt?: number }>(`/api/plans/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+    }),
+
+  saveTracking: (items: TrackingItem[]) =>
+    req<{ ok: boolean; applied?: boolean }>('/api/tracking', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
     }),
 
   saveSettings: (settings: Settings) =>

@@ -2287,3 +2287,350 @@ textarea.input {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* ===================== Program and body data ===================== */
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Safari gives date fields a fixed inner width that overflows narrow columns. */
+input[type='date'].input {
+  min-width: 0;
+  min-height: 46px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.day-plan {
+  display: grid;
+  grid-template-columns: 7.5em minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.day-plan label {
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.break-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.break-row .form-grid {
+  grid-column: 1 / -1;
+}
+
+.fold {
+  border-top: 1px solid var(--line-soft);
+  padding-top: 14px;
+}
+
+.fold summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fold > :not(summary) {
+  margin-top: 12px;
+}
+
+.week-target {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.stat-flat b {
+  display: block;
+  font-size: 1.1rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.stat-flat span {
+  font-size: 0.78rem;
+  color: var(--ink-3);
+  font-weight: 600;
+}
+
+/* ===================== Report (screen and print) ===================== */
+.report {
+  --rp-ink: hsl(222 28% 14%);
+  --rp-dim: hsl(218 11% 42%);
+  --rp-line: hsl(216 18% 86%);
+  --rp-fill: hsl(210 33% 97%);
+  --rp-accent: hsl(14 84% 45%);
+  max-width: 860px;
+  margin: 0 auto;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 12px calc(var(--safe-b) + 32px);
+}
+
+.rp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.rp-toolbar .input {
+  flex: 1 1 150px;
+  width: auto;
+}
+
+.rp-toolbar p {
+  flex-basis: 100%;
+  font-size: 0.82rem;
+  color: var(--ink-3);
+}
+
+/* Always dark on white, also in the dark theme: this is the printed page. */
+.rp-page {
+  color-scheme: light;
+  color: var(--rp-ink);
+  background: #fff;
+  border: 1px solid var(--rp-line);
+  border-top: 5px solid var(--rp-accent);
+  border-radius: 6px;
+  padding: 24px;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-x: auto;
+}
+
+.rp-page h1 {
+  font-size: 28px;
+  margin-top: 14px;
+}
+
+.rp-page h2 {
+  font-size: 17px;
+}
+
+.rp-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--rp-accent);
+}
+
+.rp-head span:last-child {
+  color: var(--rp-dim);
+}
+
+.rp-lead,
+.rp-dim,
+.rp-note {
+  color: var(--rp-dim);
+}
+
+.rp-section {
+  margin-top: 26px;
+}
+
+.rp-section .rp-lead {
+  margin-top: 2px;
+}
+
+.rp-note {
+  margin-top: 10px;
+  font-size: 11px;
+}
+
+.rp-page footer {
+  margin-top: 24px;
+}
+
+.rp-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.rp-tiles-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.rp-tile {
+  padding: 12px 14px;
+  background: var(--rp-fill);
+  border: 1px solid var(--rp-line);
+  border-radius: 6px;
+}
+
+.rp-tile span,
+.rp-tile small {
+  display: block;
+  font-size: 11px;
+  color: var(--rp-dim);
+}
+
+.rp-tile b {
+  display: block;
+  font-size: 20px;
+  line-height: 1.3;
+  color: var(--rp-accent);
+}
+
+.rp-page table {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.rp-page th {
+  background: var(--rp-ink);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.rp-page th,
+.rp-page td {
+  padding: 6px 8px;
+  vertical-align: top;
+}
+
+.rp-page td {
+  border-bottom: 1px solid var(--rp-line);
+}
+
+.rp-page .n {
+  text-align: right;
+}
+
+.rp-page td.n {
+  white-space: nowrap;
+}
+
+.rp-page .rp-tight th,
+.rp-page .rp-tight td {
+  padding-inline: 5px;
+}
+
+.rp-bars {
+  display: grid;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.rp-bars > div {
+  display: grid;
+  grid-template-columns: 9.5em minmax(0, 1fr) 2.6em 8.5em;
+  align-items: center;
+  gap: 10px;
+}
+
+.rp-bars i {
+  height: 9px;
+  background: var(--rp-line);
+}
+
+.rp-bars em {
+  display: block;
+  height: 100%;
+  background: var(--rp-accent);
+}
+
+.rp-bars b {
+  text-align: right;
+}
+
+.rp-bars small {
+  color: var(--rp-dim);
+}
+
+@media screen and (max-width: 640px) {
+  .rp-page {
+    padding: 16px;
+  }
+
+  /* Wide tables scroll sideways inside the page instead of being squeezed. */
+  .rp-section {
+    overflow-x: auto;
+  }
+
+  .rp-section table {
+    min-width: 540px;
+  }
+
+  .rp-tile {
+    padding: 10px;
+  }
+
+  .rp-tile b {
+    font-size: 16px;
+  }
+
+  .rp-bars > div {
+    grid-template-columns: 7em minmax(0, 1fr) 2.4em 7.5em;
+    gap: 6px;
+  }
+}
+
+@page {
+  size: A4;
+  margin: 14mm 13mm;
+}
+
+@media print {
+  /* Without the light color scheme, the dark theme also darkens the page margins. */
+  html,
+  body {
+    color-scheme: light !important;
+    background: #fff !important;
+  }
+
+  .rp-section {
+    break-inside: avoid;
+  }
+
+  .rp-toolbar,
+  .toast {
+    display: none;
+  }
+
+  .report {
+    max-width: none;
+    padding: 0;
+  }
+
+  .rp-page {
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    overflow: visible;
+    font-size: 10pt;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .rp-page h2,
+  .rp-section > .rp-lead {
+    break-after: avoid;
+  }
+
+  .rp-page tr,
+  .rp-tile,
+  .rp-bars > div {
+    break-inside: avoid;
+  }
+
+  .rp-page thead {
+    display: table-header-group;
+  }
+}
