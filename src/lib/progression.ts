@@ -1,6 +1,6 @@
 // When to make an exercise harder, by how much, and how its load changed over time.
 // The Android app has the same rules (data/logic/Progression.kt). test/fixtures/training-rules.json covers both.
-import { canonicalExerciseId } from '../data/catalog'
+import { canonicalExerciseId } from '../data/exerciseIds'
 import { hitTopOfRange, isRecoverWeek, lastLogFor } from './progress'
 import { createCustomSession } from './session'
 import type { ActiveSession } from './session'

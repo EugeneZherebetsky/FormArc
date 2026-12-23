@@ -1,3 +1,9 @@
+import { canonicalExerciseId } from '../src/data/exerciseIds'
+import { withCarriedLoads } from '../src/lib/progress'
+import { BODY_METRICS } from '../src/lib/tracking'
+import type { CustomPlan, CustomPlanItem, ExerciseId, Session } from '../src/lib/types'
+import { describeBody, describePrograms, loadPrograms, logBodyEntry } from './mcpTracking'
+
 export interface McpContext {
   db: D1Database
   assets: Fetcher
@@ -126,7 +132,7 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'get_exercise_progress',
-    description: 'Get chronological performance history (sets, reps or hold seconds, band/weight loads, max weight) for a specific exercise ID.',
+    description: 'Get chronological performance history (sets, reps or hold seconds, band/weight loads, heaviest weight) for a specific exercise ID.',
     inputSchema: {
       type: 'object',
       required: ['exerciseId'],
@@ -141,7 +147,7 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'list_plans',
-    description: 'List all of the user’s custom training day plans (up to 10) with their exercises, target sets/reps/duration, rest, and load settings.',
+    description: 'List all of the user’s custom training day plans (up to 10) with their exercises, target sets/reps/duration, rest, and loads. Loads are the ones the next workout starts with: the last ones lifted with the plan, unless the plan was changed since.',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -160,24 +166,47 @@ const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'list_programs',
+    description:
+      'List the user’s training programs (dates, goal, status). The running or next program, or the one given as programId, also has its weekdays, breaks, nutrition targets and, for each week, planned and done workouts plus weight and walking against their targets. Read-only: programs are edited in the FormArc website.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        programId: { type: 'string', description: 'Optional program ID to show in detail instead of the running or next one.' },
+      },
+    },
+  },
+  {
+    name: 'get_body_metrics',
+    description:
+      'Get the user’s body data by day: weight (kg), walking distance (km) and measurements (cm), with first, last and change for each metric.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        from: { type: 'string', description: 'Optional start date inclusive (yyyy-mm-dd). Defaults to 90 days up to the end date.' },
+        to: { type: 'string', description: 'Optional end date inclusive (yyyy-mm-dd). Defaults to today.' },
+      },
+    },
+  },
+  {
     name: 'search_exercises',
     description: 'Search FormArc’s 744-exercise library by keyword, equipment, body part, category, or difficulty to find valid exercise IDs.',
     inputSchema: {
       type: 'object',
       properties: {
         query: { type: 'string', description: 'Keyword to match against exercise name, muscles, or ID.' },
-        equipment: { type: 'string', description: 'Equipment slug (e.g. bodyweight, resistance_band, loop_band, dumbbell, barbell, kettlebell, cable).' },
+        equipment: { type: 'string', description: 'Equipment slug (e.g. bodyweight, band, dumbbell, barbell, kettlebell, cable). "band" and "resistance_band" find all band exercises; "loop_band" only those with a loop band.' },
         bodyPart: { type: 'string', description: 'Body part slug (chest, back, shoulders, upper_arms, upper_legs, lower_legs, core).' },
         category: { type: 'string', description: 'Category (strength, stretching, cardio, olympic, plyometrics).' },
         difficulty: { type: 'string', description: 'Difficulty (beginner, intermediate, advanced).' },
-        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Maximum results (default: 20).' },
+        limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Maximum results (default: 20). totalMatches in the result says how many there are.' },
       },
     },
   },
   {
     name: 'save_plan',
     write: true,
-    description: 'Create or update one of the user’s custom training plans (enforces the 10-plan maximum). Requires a Read & Write API token.',
+    description: 'Create or update one of the user’s custom training plans (enforces the 10-plan maximum). When updating, send the full list of exercises. An exercise without a load keeps the one it has now, and notes stay unless given. Requires a Read & Write API token.',
     inputSchema: {
       type: 'object',
       required: ['name', 'items'],
@@ -221,6 +250,21 @@ const TOOLS: ToolDef[] = [
         date: { type: 'string', description: 'Calendar date in yyyy-mm-dd format.' },
         planId: { type: 'string', description: 'ID of one of the user’s custom plans (from list_plans).' },
         note: { type: 'string', description: 'Optional short note (max 120 chars).' },
+      },
+    },
+  },
+  {
+    name: 'log_body_entry',
+    write: true,
+    description:
+      'Save body data for one day. Always kg, km and cm: convert pounds, miles and inches first. Replaces the day’s value of each metric given and leaves the others alone; null deletes a value. Requires a Read & Write API token.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        date: { type: 'string', description: 'Calendar date in yyyy-mm-dd format (default: today).' },
+        ...Object.fromEntries(
+          BODY_METRICS.map((m) => [m.id, { type: ['number', 'null'], minimum: m.min, maximum: m.max, description: `${m.en}, ${m.unit}.` }]),
+        ),
       },
     },
   },
@@ -284,6 +328,49 @@ function formatSetLoad(s: SetLogLike): string {
   }
   const b = typeof s.band === 'number' ? BAND_NAMES[s.band] : undefined
   return b ?? 'Band'
+}
+
+/** Numbers can arrive as text. Old numbers become the ID that replaced them. */
+function toExerciseId(raw: string | number): ExerciseId {
+  const text = String(raw).trim().toLowerCase()
+  return canonicalExerciseId(/^\d+$/.test(text) ? Number(text) : text)
+}
+
+/** "band" and "resistance_band" both mean every kind of band, as in the app's own filter. */
+function matchesEquipment(equipment: string, filter: string): boolean {
+  const slug = filter.replace(/[\s-]+/g, '_')
+  if (['band', 'bands', 'resistance_band', 'resistance_bands'].includes(slug)) return equipment === 'resistance_band' || equipment === 'loop_band'
+  return equipment === slug
+}
+
+async function savedTimeZone(db: D1Database, userId: string): Promise<string> {
+  const row = await db.prepare('SELECT value_json FROM app_settings WHERE key = ?1').bind(`settings:${userId}`).first<SettingsRow>()
+  return resolveTimeZone(undefined, row ? (JSON.parse(row.value_json) as { timeZone?: string }).timeZone : undefined)
+}
+
+/** Plans with the loads their next workout starts with. The stored plan keeps the loads it was saved with. */
+async function withCurrentLoads(db: D1Database, userId: string, rows: PlanRow[]): Promise<CustomPlan[]> {
+  if (rows.length === 0) return []
+  const res = await db
+    .prepare('SELECT * FROM sessions WHERE user_id = ?1 AND plan_id IS NOT NULL AND ended_at >= ?2 ORDER BY started_at ASC')
+    .bind(userId, Math.min(...rows.map((p) => p.updated_at)))
+    .all<SessionRow>()
+  const sessions = (res.results ?? []).map(
+    (r) => ({ planId: r.plan_id, endedAt: r.ended_at, week: r.week, exercises: JSON.parse(r.exercises_json) }) as Session,
+  )
+  return rows.map((p) =>
+    withCarriedLoads(
+      {
+        id: p.id,
+        name: p.name,
+        ...(p.notes ? { notes: p.notes } : {}),
+        items: JSON.parse(p.items_json) as CustomPlanItem[],
+        createdAt: p.created_at,
+        updatedAt: p.updated_at,
+      },
+      sessions,
+    ),
+  )
 }
 
 let cachedCatalog: RepDbRecord[] | null = null
@@ -405,7 +492,7 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
     if (typeof rawId !== 'string' && typeof rawId !== 'number') {
       throw new Error('exerciseId must be a string or integer.')
     }
-    const target = String(rawId).trim().toLowerCase()
+    const target = toExerciseId(rawId)
     const limit = typeof args.limit === 'number' && Number.isFinite(args.limit) ? Math.min(100, Math.max(1, Math.floor(args.limit))) : 25
 
     const res = await db
@@ -417,23 +504,25 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
     for (const r of res.results ?? []) {
       const exs = JSON.parse(r.exercises_json) as ExerciseLogLike[]
       for (const ex of exs) {
-        if (String(ex.exerciseId).toLowerCase() !== target) continue
+        if (toExerciseId(ex.exerciseId) !== target) continue
         const done = ex.sets.filter((s) => s.done)
         if (!done.length) continue
-        const weights = done.map((s) => (typeof s.weight === 'number' ? s.weight : 0)).filter((w) => w > 0)
+        const inKg = (s: SetLogLike) => (s.weightUnit === 'lb' ? (s.weight ?? 0) / 2.2046226218 : (s.weight ?? 0))
+        const heaviest = done.filter((s) => (s.weight ?? 0) > 0).sort((a, b) => inKg(b) - inKg(a))[0]
         entries.push({
           date: toUtcDateStr(r.started_at),
           sessionId: r.id,
           workout: r.plan_name ?? `Workout ${r.workout}`,
           timed: Boolean(ex.timed),
           totalValue: done.reduce((acc, s) => acc + s.reps, 0),
-          maxWeight: weights.length ? Math.max(...weights) : null,
+          maxWeight: heaviest?.weight ?? null,
+          maxWeightUnit: heaviest ? (heaviest.weightUnit ?? 'kg') : null,
           sets: done.map((s) => ({ value: s.reps, load: formatSetLoad(s) })),
         })
       }
     }
     const trimmed = entries.slice(-limit)
-    return { exerciseId: rawId, sessionsCount: trimmed.length, history: trimmed }
+    return { exerciseId: target, sessionsCount: trimmed.length, history: trimmed }
   }
 
   if (name === 'list_plans') {
@@ -441,12 +530,12 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
       .prepare('SELECT * FROM custom_plans WHERE user_id = ?1 ORDER BY updated_at DESC')
       .bind(userId)
       .all<PlanRow>()
-    const plans = (res.results ?? []).map((p) => ({
+    const plans = (await withCurrentLoads(db, userId, res.results ?? [])).map((p) => ({
       id: p.id,
       name: p.name,
-      notes: p.notes,
-      items: JSON.parse(p.items_json),
-      updatedAt: new Date(p.updated_at).toISOString(),
+      notes: p.notes ?? null,
+      items: p.items,
+      updatedAt: new Date(p.updatedAt).toISOString(),
     }))
     return { count: plans.length, maxPlans: 10, plans }
   }
@@ -480,18 +569,38 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
     return { timeZone, from, to: to === '9999-12-31' ? null : to, count: items.length, schedule: items }
   }
 
+  if (name === 'list_programs') {
+    const timeZone = await savedTimeZone(db, userId)
+    const [{ programs, body }, sessionsRes] = await Promise.all([
+      loadPrograms(db, userId),
+      db.prepare('SELECT started_at, plan_id FROM sessions WHERE user_id = ?1').bind(userId).all<{ started_at: number; plan_id: string | null }>(),
+    ])
+    const workouts = (sessionsRes.results ?? []).map((s) => ({ date: formatCalendarDate(s.started_at, timeZone), planId: s.plan_id }))
+    const programId = typeof args.programId === 'string' && args.programId.trim() ? args.programId.trim() : null
+    return describePrograms(programs, body, workouts, formatCalendarDate(Date.now(), timeZone), programId)
+  }
+
+  if (name === 'get_body_metrics') {
+    const [timeZone, { body }] = await Promise.all([savedTimeZone(db, userId), loadPrograms(db, userId)])
+    return describeBody(body, formatCalendarDate(Date.now(), timeZone), args)
+  }
+
+  if (name === 'log_body_entry') {
+    return logBodyEntry(db, userId, formatCalendarDate(Date.now(), await savedTimeZone(db, userId)), args)
+  }
+
   if (name === 'search_exercises') {
     const q = typeof args.query === 'string' ? args.query.trim().toLowerCase() : ''
     const eq = typeof args.equipment === 'string' ? args.equipment.trim().toLowerCase() : ''
     const bp = typeof args.bodyPart === 'string' ? args.bodyPart.trim().toLowerCase() : ''
     const cat = typeof args.category === 'string' ? args.category.trim().toLowerCase() : ''
     const diff = typeof args.difficulty === 'string' ? args.difficulty.trim().toLowerCase() : ''
-    const limit = typeof args.limit === 'number' && Number.isFinite(args.limit) ? Math.min(50, Math.max(1, Math.floor(args.limit))) : 20
+    const limit = typeof args.limit === 'number' && Number.isFinite(args.limit) ? Math.min(100, Math.max(1, Math.floor(args.limit))) : 20
 
     const results: unknown[] = []
 
     for (const c of CORE_EXERCISES_META) {
-      if (eq && c.equipment !== eq) continue
+      if (eq && !matchesEquipment(c.equipment, eq)) continue
       if (bp && c.bodyPart !== bp) continue
       if (cat && cat !== 'strength') continue
       if (diff) continue
@@ -501,9 +610,8 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
 
     const repdb = await getCatalog(ctx.assets, ctx.requestUrl)
     for (const e of repdb) {
-      if (results.length >= limit) break
       const itemEq = (e.equipment ?? 'bodyweight').toLowerCase()
-      if (eq && itemEq !== eq) continue
+      if (eq && !matchesEquipment(itemEq, eq)) continue
       if (bp && (e.body_part ?? '').toLowerCase() !== bp) continue
       if (cat && (e.category ?? '').toLowerCase() !== cat) continue
       if (diff && (e.difficulty ?? '').toLowerCase() !== diff) continue
@@ -524,7 +632,7 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
       })
     }
 
-    return { count: results.slice(0, limit).length, exercises: results.slice(0, limit) }
+    return { count: Math.min(results.length, limit), totalMatches: results.length, exercises: results.slice(0, limit) }
   }
 
   if (name === 'save_plan') {
@@ -560,11 +668,13 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
       if (!Number.isInteger(repMax) || repMax < repMin || repMax > 600) throw new Error(`Invalid repMax at index ${idx}.`)
       if (!Number.isInteger(rest) || rest < 0 || rest > 600) throw new Error(`Invalid rest at index ${idx}.`)
       const per = it.per === 'side' || it.per === 'leg' ? it.per : ''
-      const loadType = it.loadType === 'weight' || it.loadType === 'band' || it.loadType === 'bodyweight' ? it.loadType : undefined
+      const givenType = it.loadType === 'weight' || it.loadType === 'band' || it.loadType === 'bodyweight' ? it.loadType : undefined
+      // Without a type, the app would guess it from earlier workouts and could drop the weight or band.
+      const loadType = givenType ?? (typeof it.weight === 'number' ? 'weight' : Number.isInteger(it.band) ? 'band' : undefined)
       const band = Number.isInteger(it.band) && Number(it.band) >= 0 && Number(it.band) <= 5 ? Number(it.band) : undefined
       const weight =
         loadType !== 'bodyweight' && typeof it.weight === 'number' && Number.isFinite(it.weight) && it.weight > 0 && it.weight <= 1000
-          ? Math.round(it.weight * 10) / 10
+          ? Math.round(it.weight * 100) / 100
           : undefined
       const weightUnit = it.weightUnit === 'kg' || it.weightUnit === 'lb' ? it.weightUnit : undefined
       return {
@@ -586,9 +696,9 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
     const now = Date.now()
 
     const existing = await db
-      .prepare('SELECT id, created_at FROM custom_plans WHERE id = ?1 AND user_id = ?2')
+      .prepare('SELECT * FROM custom_plans WHERE id = ?1 AND user_id = ?2')
       .bind(id, userId)
-      .first<{ id: string; created_at: number }>()
+      .first<PlanRow>()
 
     if (!existing) {
       const countRow = await db
@@ -599,6 +709,17 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
         throw new Error('Maximum of 10 custom plans reached. Delete or update an existing plan instead.')
       }
     }
+
+    // Saving sets the plan's loads again, so an exercise sent without one gets the load it has now.
+    const [current] = existing ? await withCurrentLoads(db, userId, [existing]) : []
+    const items = cleanItems.map((item, i) => {
+      if (!current || item.loadType) return item
+      const same = (x: { exerciseId: ExerciseId }) => canonicalExerciseId(x.exerciseId) === canonicalExerciseId(item.exerciseId)
+      const now = current.items.filter(same)[cleanItems.slice(0, i).filter(same).length]
+      if (!now) return item
+      const { loadType, band, weight, weightUnit } = now
+      return JSON.parse(JSON.stringify({ ...item, loadType, band, weight, weightUnit })) as CustomPlanItem
+    })
 
     await db
       .prepare(
@@ -611,7 +732,7 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
            updated_at = excluded.updated_at
          WHERE custom_plans.user_id = excluded.user_id`,
       )
-      .bind(id, userId, planName, notes, JSON.stringify(cleanItems), existing?.created_at ?? now, now)
+      .bind(id, userId, planName, args.notes === undefined ? (existing?.notes ?? null) : notes, JSON.stringify(items), existing?.created_at ?? now, now)
       .run()
 
     return { ok: true, id, name: planName, exerciseCount: cleanItems.length }
@@ -716,7 +837,7 @@ async function handleRpc(ctx: McpContext, msg: JsonRpcRequest): Promise<Record<s
       result: {
         protocolVersion: '2025-03-26',
         capabilities: { tools: {} },
-        serverInfo: { name: 'formarc', version: '1.0.0' },
+        serverInfo: { name: 'formarc', version: '1.1.0' },
       },
     }
   }

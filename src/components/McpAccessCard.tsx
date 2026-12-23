@@ -96,8 +96,8 @@ export function McpAccessCard({ onToast }: { onToast: (msg: string) => void }) {
       <div className="card card-pad stack">
         <p className="small muted">
           {t(
-            'Connect AI assistants or bots (Claude, Antigravity, Cursor, Telegram) to read your workout history, progress, plans, and schedule — or optionally build plans and schedule workouts for you.',
-            'Подключите ИИ-ассистентов или ботов (Claude, Antigravity, Cursor, Telegram) для чтения истории тренировок, прогресса, планов и расписания — или создания планов и расписания.',
+            'Connect AI assistants or bots (Claude, Antigravity, Cursor, Telegram) to read your workout history, progress, plans, programs, body data, and schedule — or optionally build plans, schedule workouts, and log body data for you.',
+            'Подключите ИИ-ассистентов или ботов (Claude, Antigravity, Cursor, Telegram) для чтения истории тренировок, прогресса, планов, программ, данных тела и расписания — или создания планов, расписания и записи данных тела.',
           )}
         </p>
 
