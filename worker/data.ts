@@ -1,4 +1,5 @@
 // Per-user workout data: row mapping, validation, upserts and the data routes.
+import { endedBy } from '../src/lib/clock'
 import { json } from './http'
 import { validatePlanBody, validateSessionBody, validateSettingsBody } from './validate'
 import { loadTracking, upsertTrackingStmts, validateTracking } from './tracking'
@@ -34,6 +35,7 @@ export function rowToPlan(r: PlanRow) {
 }
 
 export function upsertSessionStmt(db: D1Database, userId: string, s: Record<string, unknown>, now: number) {
+  const { startedAt, endedAt } = endedBy({ startedAt: s.startedAt as number, endedAt: s.endedAt as number }, now)
   return db
     .prepare(
       `INSERT INTO sessions (
@@ -62,8 +64,8 @@ export function upsertSessionStmt(db: D1Database, userId: string, s: Record<stri
       s.workout,
       typeof s.planId === 'string' ? s.planId : null,
       typeof s.planName === 'string' ? s.planName : null,
-      s.startedAt,
-      s.endedAt,
+      startedAt,
+      endedAt,
       s.durationSec,
       s.week,
       s.warmupDone ? 1 : 0,
@@ -188,7 +190,8 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
       if (d.kind === 'session') delSessions.set(d.id, d.deleted_at)
       else if (d.kind === 'plan') delPlans.set(d.id, d.deleted_at)
     }
-    const storedPlanTimes = new Map((existingPlansRes.results ?? []).map((r) => [r.id, r.updated_at]))
+    // Plans saved before the server limited change times can still have one in the future.
+    const storedPlanTimes = new Map((existingPlansRes.results ?? []).map((r) => [r.id, changeTime(r.updated_at, now)]))
     const livePlanIds = new Set(storedPlanTimes.keys())
 
     const stmts: D1PreparedStatement[] = []
@@ -213,8 +216,9 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
         }
       }
       if (del.plans && typeof del.plans === 'object' && !Array.isArray(del.plans)) {
-        for (const [id, ts] of Object.entries(del.plans as Record<string, unknown>)) {
-          if (typeof ts === 'number' && Number.isFinite(ts)) {
+        for (const [id, sentAt] of Object.entries(del.plans as Record<string, unknown>)) {
+          if (typeof sentAt === 'number' && Number.isFinite(sentAt)) {
+            const ts = changeTime(sentAt, now)
             // The plan was edited on another device after this deletion.
             if ((storedPlanTimes.get(id) ?? 0) > ts) continue
             delPlans.set(id, Math.max(delPlans.get(id) ?? 0, ts))
@@ -315,7 +319,7 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
       db.prepare("DELETE FROM user_deletions WHERE user_id = ?1 AND kind = 'session' AND id = ?2").bind(userId, s.id),
     ])
     if (saved.meta.changes === 0) return json({ error: 'This workout belongs to another account.' }, 409)
-    return json({ ok: true, id: s.id })
+    return json({ ok: true, id: s.id, serverTime: now })
   }
 
   if (path.startsWith('/api/sessions/') && method === 'DELETE') {
@@ -346,7 +350,7 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
     const applied = saved.meta.changes > 0
     if (!applied && !existing) return json({ error: 'This plan belongs to another account.' }, 409)
     // applied is false when another device has saved a newer version.
-    return json({ ok: true, id: p.id, applied })
+    return json({ ok: true, id: p.id, applied, serverTime: now })
   }
 
   if (path.startsWith('/api/plans/') && method === 'DELETE') {
@@ -365,7 +369,7 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
     if (!settings) return json({ error: 'Invalid settings payload.' }, 400)
     const saved = await upsertSettingsStmt(db, userId, settings, now).run()
     // applied is false when another device has saved newer settings.
-    return json({ ok: true, applied: saved.meta.changes > 0 })
+    return json({ ok: true, applied: saved.meta.changes > 0, serverTime: now })
   }
 
   return null

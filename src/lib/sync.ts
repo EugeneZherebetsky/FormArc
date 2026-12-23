@@ -1,3 +1,4 @@
+import { endedBy } from './clock'
 import type { TrackingItem } from './tracking'
 import type { AuthUser, CustomPlan, Session, Settings } from './types'
 
@@ -30,6 +31,49 @@ export function mergeSettings(local: Settings, remote: Settings | null): { setti
   if (!remote) return { settings: local, localIsNewer: true }
   const localIsNewer = (local.updatedAt ?? 0) > (remote.updatedAt ?? 0)
   return { settings: localIsNewer ? local : remote, localIsNewer }
+}
+
+/** The change a device sent, to compare with what it holds when the reply arrives. */
+export interface SentChanges {
+  plans?: CustomPlan[]
+  settings?: Settings
+  sessions?: Session[]
+  /** Deleted plans and when. */
+  deletedPlans?: Record<string, number>
+  tracking?: TrackingItem[]
+}
+
+/**
+ * Gives a saved plan or the settings the time the server stored. The server moves times ahead of its own
+ * clock back to [serverTime]. A copy that kept its later time would be sent again at every sync and
+ * replace newer changes from other devices. An item changed again since it was sent is left alone.
+ */
+export function settleTime<T extends { updatedAt?: number }>(current: T, sent: T | undefined, serverTime: number): T {
+  return sent?.updatedAt !== undefined && sent.updatedAt > serverTime && current.updatedAt === sent.updatedAt
+    ? { ...current, updatedAt: serverTime }
+    : current
+}
+
+/** The same for workouts, which are compared with the plan's time to choose the next loads (carriedSets). */
+export function settleSession(current: Session, sent: Session | undefined, serverTime: number): Session {
+  return sent && current.endedAt === sent.endedAt ? { ...current, ...endedBy(current, serverTime) } : current
+}
+
+export function settleDeletions(current: Record<string, number>, sent: Record<string, number>, serverTime: number): Record<string, number> {
+  return Object.fromEntries(Object.entries(current).map(([id, ts]) => [id, sent[id] === ts ? Math.min(ts, serverTime) : ts]))
+}
+
+/** Compares without the change time and without the order of the fields. */
+function sameContent(a: object, b: object): boolean {
+  const sorted = (_key: string, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v
+  const text = (v: object) => JSON.stringify({ ...v, updatedAt: 0 }, sorted)
+  return text(a) === text(b)
+}
+
+/** Takes over the server's time for the same content, in case the reply to a save was lost. */
+export function adoptTime<T extends { updatedAt?: number }>(local: T, remote: T | null | undefined): T {
+  return remote && (remote.updatedAt ?? 0) < (local.updatedAt ?? 0) && sameContent(local, remote) ? remote : local
 }
 
 /** Items in a push that the server could not save. */
@@ -113,7 +157,7 @@ export const syncApi = {
     }),
 
   saveSession: (session: Session) =>
-    req<{ ok: boolean; id: string }>('/api/sessions', {
+    req<{ ok: boolean; id: string; serverTime: number }>('/api/sessions', {
       method: 'POST',
       body: JSON.stringify(session),
     }),
@@ -124,7 +168,7 @@ export const syncApi = {
     }),
 
   savePlan: (plan: CustomPlan) =>
-    req<{ ok: boolean; id: string; applied?: boolean }>('/api/plans', {
+    req<{ ok: boolean; id: string; applied?: boolean; serverTime: number }>('/api/plans', {
       method: 'POST',
       body: JSON.stringify(plan),
     }),
@@ -141,7 +185,7 @@ export const syncApi = {
     }),
 
   saveSettings: (settings: Settings) =>
-    req<{ ok: boolean; applied?: boolean }>('/api/settings', {
+    req<{ ok: boolean; applied?: boolean; serverTime: number }>('/api/settings', {
       method: 'PUT',
       body: JSON.stringify(settings),
     }),

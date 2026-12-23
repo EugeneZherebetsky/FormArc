@@ -65,7 +65,7 @@ The Android app signs in to the same accounts and uses the same `/api/*` routes 
 - A token expires after 90 days without use.
 - `GOOGLE_MOBILE_CLIENT_IDS` in `wrangler.jsonc` lists the client IDs that Google ID tokens may be issued to. Each is a **Web application** client ID, the app's `google_web_client_id` in `res/values/strings.xml`.
 - Programs and body data are `tracking` items: `{ kind, id, updatedAt, value }`, with `value: null` for a deleted one. `kind` is `program` (value: the program) or `body` (id: `2027-01-04.weight`, value: a number in kg, km or cm). `GET /api/sync` returns them, and `POST /api/sync/push` (`tracking`) and `POST /api/tracking` (`items`) save them. The newest version of each item wins. Times ahead of the server clock are stored as `serverTime` from the reply, so a client must take that time over for the items it sent.
-- `POST /api/sync/push` keeps the newest version of plans and settings (`updatedAt`). It returns `rejected` (items it could not save), `stale` (the server has a newer version) and `skippedPlans` (over the limit of 10).
+- `POST /api/sync/push` keeps the newest version of plans and settings (`updatedAt`). It returns `rejected` (items it could not save), `stale` (the server has a newer version) and `skippedPlans` (over the limit of 10). Times of plans, settings and plan deletions ahead of the server clock are also stored as `serverTime`. A workout that ends ahead of it is moved back to end at `serverTime`.
 
 ## MCP Server (AI Assistants & Bots)
 FormArc exposes a per-user **Streamable HTTP MCP** endpoint at `https://fit.ezherebetskii.com/mcp` authenticated via personal API tokens (`Authorization: Bearer fa_...`, SHA-256 hashed in D1).
