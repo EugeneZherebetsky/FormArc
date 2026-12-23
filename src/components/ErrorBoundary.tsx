@@ -1,5 +1,7 @@
 import { Component } from 'react'
 import type { ErrorInfo, ReactNode } from 'react'
+import { reloadApp } from '../lib/appUpdate'
+
 function bandfitKeys(): string[] {
   const keys: string[] = []
   for (let i = 0; i < localStorage.length; i++) {
@@ -59,7 +61,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
         </p>
         <p className="small muted">{this.state.error.message}</p>
         <div className="stack">
-          <button type="button" className="btn btn-primary btn-lg btn-block" onClick={() => location.reload()} id="error-reload">
+          <button type="button" className="btn btn-primary btn-lg btn-block" onClick={reloadApp} id="error-reload">
             Reload
           </button>
           <button type="button" className="btn btn-ghost btn-lg btn-block" onClick={this.downloadData} id="error-download">

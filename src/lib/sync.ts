@@ -81,7 +81,8 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const syncApi = {
   health: () => req<HealthResponse>('/api/health', { method: 'GET' }),
 
-  me: () => req<{ user: AuthUser | null; googleEnabled?: boolean }>('/api/auth/me', { method: 'GET', signal: AbortSignal.timeout(10_000) }),
+  me: (timeoutMs = 10_000) =>
+    req<{ user: AuthUser | null; googleEnabled?: boolean }>('/api/auth/me', { method: 'GET', signal: AbortSignal.timeout(timeoutMs) }),
 
   register: (username: string, password: string, displayName?: string) =>
     req<{ user: AuthUser }>('/api/auth/register', {

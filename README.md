@@ -89,6 +89,13 @@ FormArc exposes a per-user **Streamable HTTP MCP** endpoint at `https://fit.ezhe
 - **Write tools** *(only when token has `Read & Write` scope)*: `save_plan`, `schedule_workout`, `unschedule_workout`, `log_body_entry`. Programs are read-only here, because saving one also fills the schedule, which only the website does.
 - **Weekly check-in**: `get_weekly_checkin` returns one week next to the week before it, with program targets, missed workouts and exercises ready for more. The prompt `weekly_checkin` tells an assistant how to go through it and to ask before changing anything.
 
+## Opening without internet
+- `sw/sw.js` is the service worker. `npm run build` writes it to `dist/sw.js` with the list of the app's files and their hashes (`vite.config.ts`). A new file outside `/assets` that the app needs offline must be added to `OFFLINE_FILES` there.
+- App files open from the device. A new version downloads in the background, and the app then offers **Update**. It also takes over once every FormArc tab is closed.
+- Pictures of the plans' exercises are saved ahead (`src/lib/offlinePictures.ts`), others when they are first seen. `/api` and `/mcp` are never cached: the app keeps its own copy of the account's data.
+- The service worker runs only in the built app, not in `npm run dev`. Test it with `npm run build` and `npm run dev:worker`.
+- To switch it off, publish a `sw/sw.js` that deletes the `formarc-*` caches and unregisters itself. Removing the file isn't enough, because browsers keep the old one.
+
 ## Internal names
 The app was first called BandFit. Some internal identifiers keep that name on purpose, because renaming them would break existing deployments or user data:
 - Cloudflare Worker `bandfit` and D1 database `bandfit-db` (renaming creates new resources and moves the custom domain).

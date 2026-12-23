@@ -1,20 +1,31 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { COOL_DOWN, WARM_UP } from './data/program'
 import { Icon } from './components/Icon'
 import type { IconName } from './components/Icon'
 import { StoreProvider } from './lib/StoreProvider'
+import { reloadApp, useUpdateReady } from './lib/appUpdate'
 import { useI18n } from './lib/i18n'
+import { useOfflinePictures } from './lib/offlinePictures'
 import { createCustomSession, createSession } from './lib/session'
 import { useStore } from './lib/store'
 import { unlockAudio } from './lib/timer'
 import type { CustomPlan, WorkoutId } from './lib/types'
 import { SessionView } from './session/SessionView'
-import { GuideView } from './views/GuideView'
-import { HistoryView } from './views/HistoryView'
 import { HomeView } from './views/HomeView'
-import { LibraryView } from './views/LibraryView'
-import { ReportView } from './views/ReportView'
-import { SettingsView } from './views/SettingsView'
+
+// The first screen and a workout open at once. The other screens load right after them.
+const screens = {
+  guide: () => import('./views/GuideView').then((m) => ({ default: m.GuideView })),
+  history: () => import('./views/HistoryView').then((m) => ({ default: m.HistoryView })),
+  library: () => import('./views/LibraryView').then((m) => ({ default: m.LibraryView })),
+  report: () => import('./views/ReportView').then((m) => ({ default: m.ReportView })),
+  settings: () => import('./views/SettingsView').then((m) => ({ default: m.SettingsView })),
+}
+const GuideView = lazy(screens.guide)
+const HistoryView = lazy(screens.history)
+const LibraryView = lazy(screens.library)
+const ReportView = lazy(screens.report)
+const SettingsView = lazy(screens.settings)
 
 type Tab = 'home' | 'library' | 'history' | 'guide' | 'settings'
 
@@ -50,7 +61,7 @@ function initialAuthToast(lang: 'en' | 'ru'): string | null {
 }
 
 function AppShell() {
-  const { authLoading, settings, sessions, active, setActive, updateSettings } = useStore()
+  const { authLoading, settings, sessions, customPlans, active, setActive, updateSettings } = useStore()
   const { lang, t } = useI18n()
   const [tab, setTab] = useState<Tab>('home')
   const [sessionOpen, setSessionOpen] = useState(false)
@@ -78,6 +89,17 @@ function AppShell() {
     document.documentElement.lang = lang
     document.title = lang === 'ru' ? 'FormArc — Тренировки, сила и мобильность' : 'FormArc — Strength, Mobility & Workout Tracker'
   }, [lang])
+
+  const updateReady = useUpdateReady()
+  useOfflinePictures(customPlans)
+
+  // Load the other screens before they are needed, so that a lost connection can't keep one from opening.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      for (const load of Object.values(screens)) void load().catch(() => undefined)
+    }, 1500)
+    return () => window.clearTimeout(timer)
+  }, [])
 
   // Every tab opens at its top, not at the scroll position of the tab before it.
   // The braces matter: newer browsers return a promise here, which React would call as a cleanup function.
@@ -150,7 +172,13 @@ function AppShell() {
   }
 
   // The report replaces the whole app, so that printing the page prints only the report.
-  if (report) return <ReportView programId={report.programId} onClose={() => setReport(null)} />
+  if (report) {
+    return (
+      <Suspense fallback={null}>
+        <ReportView programId={report.programId} onClose={() => setReport(null)} />
+      </Suspense>
+    )
+  }
 
   return (
     <div className="app">
@@ -222,12 +250,21 @@ function AppShell() {
           </button>
         </div>
 
+        {updateReady && !sessionOpen && (
+          <div className="card card-pad row between wrap" id="update-ready" role="status" style={{ gap: 8, marginBottom: 12 }}>
+            <span>{t('A new version of FormArc is ready.', 'Готова новая версия FormArc.')}</span>
+            <button type="button" className="btn btn-primary" id="update-now" onClick={reloadApp}>
+              {t('Update', 'Обновить')}
+            </button>
+          </div>
+        )}
+
         {authLoading ? (
           <div className="page" style={{ paddingTop: 40, textAlign: 'center' }} id="auth-loading">
             <p className="muted">{t('Loading your account…', 'Загружаем аккаунт…')}</p>
           </div>
         ) : (
-          <>
+          <Suspense fallback={null}>
             {tab === 'home' && (
               <HomeView
                 onStart={startWorkout}
@@ -241,7 +278,7 @@ function AppShell() {
             {tab === 'history' && <HistoryView onReport={() => setReport({ programId: null })} />}
             {tab === 'guide' && <GuideView />}
             {tab === 'settings' && <SettingsView onToast={showToast} />}
-          </>
+          </Suspense>
         )}
       </main>
 

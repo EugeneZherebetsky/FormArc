@@ -79,6 +79,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /** A change could not be sent. The next request that works is followed by a full sync. */
   const unsentRef = useRef(false)
   const reconnectingRef = useRef(false)
+  const firstRetryRef = useRef(true)
 
   const stateRef = useRef({ user, settings, sessions, customPlans, deletions, tracking })
   useEffect(() => {
@@ -311,7 +312,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     ;(async () => {
       try {
-        const { user: me, googleEnabled } = await syncApi.me()
+        // With a weak signal, don't keep someone waiting whose data is on this device. The next try waits longer.
+        const { user: me, googleEnabled } = await syncApi.me(readLastUser() ? 3000 : undefined)
         if (cancelled) return
         setGoogleAuthEnabled(Boolean(googleEnabled))
         if (me) {
@@ -394,12 +396,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const retry = () => {
       if (document.visibilityState === 'visible') void reconnect()
     }
+    // At the start, offline can also mean that the short first request took too long.
+    const soon = firstRetryRef.current ? window.setTimeout(retry, 1000) : undefined
+    firstRetryRef.current = false
     window.addEventListener('online', retry)
     document.addEventListener('visibilitychange', retry)
     const timer = window.setInterval(retry, 30_000)
     return () => {
       window.removeEventListener('online', retry)
       document.removeEventListener('visibilitychange', retry)
+      window.clearTimeout(soon)
       window.clearInterval(timer)
     }
   }, [syncStatus, reconnect])
