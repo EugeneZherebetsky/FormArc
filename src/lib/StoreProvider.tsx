@@ -156,14 +156,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setGuestSessions(loadNamespace(null).sessions)
   }, [])
 
-  /** Takes over the server's time for changes that were just saved. */
-  const settleSaved = useCallback(({ plans, settings: sentSettings, sessions: sentSessions, deletedPlans }: SentChanges, serverTime: number) => {
+  /** Takes over the server's time for changes that were just saved, unless another account was opened meanwhile. */
+  const settleSaved = useCallback((accountId: string, sentChanges: SentChanges, serverTime: number) => {
+    if (accountRef.current !== accountId) return
+    const { plans, settings: sentSettings, sessions: sentSessions, deletedPlans, tracking: sentTracking } = sentChanges
     if (plans) setCustomPlans((list) => list.map((p) => settleTime(p, plans.find((x) => x.id === p.id), serverTime)))
     if (sentSettings) setSettings((cur) => settleTime(cur, sentSettings, serverTime))
     if (sentSessions) {
       const sent = new Map(sentSessions.map((x) => [x.id, x]))
       setSessions((list) => list.map((x) => settleSession(x, sent.get(x.id), serverTime)))
     }
+    if (sentTracking) setTracking((cur) => settleTimes(cur, sentTracking, serverTime))
     if (deletedPlans) setDeletions((d) => ({ ...d, plans: settleDeletions(d.plans, deletedPlans, serverTime) }))
   }, [])
 
@@ -203,8 +206,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const mergedDelPlans: Record<string, number> = { ...remoteDel.plans }
         const pushDelPlans: Record<string, number> = {}
         for (const [id, ts] of Object.entries(local.deletions.plans)) {
-          // The server forgets a deletion when the plan is saved again, so one it still has needs no newer time.
-          if (!(id in mergedDelPlans)) {
+          if ((mergedDelPlans[id] ?? 0) < ts) {
             mergedDelPlans[id] = ts
             pushDelPlans[id] = ts
           }
@@ -270,9 +272,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ...(hasDelToPush ? { deletions: { sessions: pushDelSessions, plans: pushDelPlans } } : {}),
             ...(pushTracking.length > 0 ? { tracking: pushTracking } : {}),
           })
-          setTracking((cur) => settleTimes(cur, pushTracking, pushed.serverTime))
           settleSaved(
-            { plans: filteredPlansToPush, settings: mergedSettings, sessions: localOnlySessions, deletedPlans: pushDelPlans },
+            accountId,
+            {
+              plans: filteredPlansToPush,
+              settings: mergedSettings,
+              sessions: localOnlySessions,
+              deletedPlans: pushDelPlans,
+              tracking: pushTracking,
+            },
             pushed.serverTime,
           )
           skippedPlans = pushed.skippedPlans?.length ?? 0
@@ -492,10 +500,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const runRemote = useCallback(
-    (fn: () => Promise<unknown>) => {
+    (fn: (accountId: string) => Promise<unknown>) => {
       const id = stateRef.current.user?.id
       if (!id) return
-      void fn()
+      void fn(id)
         .then((res) => {
           // Another device saved a newer version: download it instead of keeping this one.
           if (res && typeof res === 'object' && 'applied' in res && res.applied === false) {
@@ -519,9 +527,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   )
 
   const sendSettings = useCallback(
-    async (next: Settings) => {
+    async (accountId: string, next: Settings) => {
       const res = await syncApi.saveSettings(next)
-      settleSaved({ settings: next }, res.serverTime)
+      settleSaved(accountId, { settings: next }, res.serverTime)
       return res
     },
     [settleSaved],
@@ -531,7 +539,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (patch: Partial<Settings>) => {
       setSettings((s) => {
         const next = { ...s, ...patch, updatedAt: changeTime(s.updatedAt) }
-        runRemote(() => sendSettings(next))
+        runRemote((accountId) => sendSettings(accountId, next))
         return next
       })
     },
@@ -550,12 +558,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setSettings((cur) => {
         if (cur.programStart) return cur
         const next = { ...cur, programStart: todayISO(new Date(s.startedAt)), updatedAt: changeTime(cur.updatedAt) }
-        runRemote(() => sendSettings(next))
+        runRemote((accountId) => sendSettings(accountId, next))
         return next
       })
-      runRemote(async () => {
+      runRemote(async (accountId) => {
         const res = await syncApi.saveSession(s)
-        settleSaved({ sessions: [s] }, res.serverTime)
+        settleSaved(accountId, { sessions: [s] }, res.serverTime)
         return res
       })
     },
@@ -584,9 +592,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         delete nextPlans[p.id]
         return { ...d, plans: nextPlans }
       })
-      runRemote(async () => {
+      runRemote(async (accountId) => {
         const res = await syncApi.savePlan(p)
-        settleSaved({ plans: [p] }, res.serverTime)
+        settleSaved(accountId, { plans: [p] }, res.serverTime)
         return res
       })
     },
@@ -598,9 +606,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const ts = changeTime(stateRef.current.customPlans.find((x) => x.id === id)?.updatedAt)
       setCustomPlans((list) => list.filter((x) => x.id !== id))
       setDeletions((d) => ({ ...d, plans: { ...d.plans, [id]: ts } }))
-      runRemote(async () => {
+      runRemote(async (accountId) => {
         const res = await syncApi.deletePlan(id)
-        if (res.deletedAt !== undefined) settleSaved({ deletedPlans: { [id]: ts } }, res.deletedAt)
+        if (res.deletedAt !== undefined) settleSaved(accountId, { deletedPlans: { [id]: ts } }, res.deletedAt)
         return res
       })
     },
@@ -613,13 +621,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Updated here too, so that a second change before the next render builds on this one.
       stateRef.current = { ...stateRef.current, tracking: mergeTracking(stateRef.current.tracking, items) }
       setTracking((cur) => mergeTracking(cur, items))
-      runRemote(async () => {
+      runRemote(async (accountId) => {
         const res = await syncApi.saveTracking(items)
-        setTracking((cur) => settleTimes(cur, items, res.serverTime))
+        settleSaved(accountId, { tracking: items }, res.serverTime)
         return res
       })
     },
-    [runRemote],
+    [runRemote, settleSaved],
   )
 
   const changeProgram = useCallback(
@@ -665,15 +673,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setTracking((cur) => mergeTracking(cur, importedTracking))
       const sentPlans = importedPlans.length > 0 ? importedPlans : stateRef.current.customPlans
       const sentSettings = importedSettings ?? stateRef.current.settings
-      runRemote(() =>
+      runRemote((accountId) =>
         syncApi.pushAll({
           sessions: backup.sessions,
           customPlans: sentPlans,
           settings: sentSettings,
           ...(importedTracking.length > 0 ? { tracking: importedTracking } : {}),
         }).then((res) => {
-          setTracking((cur) => settleTimes(cur, importedTracking, res.serverTime))
-          settleSaved({ plans: sentPlans, settings: sentSettings, sessions: backup.sessions }, res.serverTime)
+          settleSaved(
+            accountId,
+            { plans: sentPlans, settings: sentSettings, sessions: backup.sessions, tracking: importedTracking },
+            res.serverTime,
+          )
           const skipped = res.skippedPlans?.length ?? 0
           if (skipped > 0) throw new ApiError(400, planLimitMessage(skipped))
           const notSaved = countRejected(res.rejected)

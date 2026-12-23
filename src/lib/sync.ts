@@ -40,6 +40,7 @@ export interface SentChanges {
   sessions?: Session[]
   /** Deleted plans and when. */
   deletedPlans?: Record<string, number>
+  tracking?: TrackingItem[]
 }
 
 /**
