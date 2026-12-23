@@ -190,7 +190,8 @@ export async function handleDataRoutes(ctx: UserApiContext): Promise<Response | 
       if (d.kind === 'session') delSessions.set(d.id, d.deleted_at)
       else if (d.kind === 'plan') delPlans.set(d.id, d.deleted_at)
     }
-    const storedPlanTimes = new Map((existingPlansRes.results ?? []).map((r) => [r.id, r.updated_at]))
+    // Plans saved before the server limited change times can still have one in the future.
+    const storedPlanTimes = new Map((existingPlansRes.results ?? []).map((r) => [r.id, changeTime(r.updated_at, now)]))
     const livePlanIds = new Set(storedPlanTimes.keys())
 
     const stmts: D1PreparedStatement[] = []

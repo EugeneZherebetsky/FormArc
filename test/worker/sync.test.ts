@@ -238,4 +238,14 @@ describe('sync', () => {
     await push(env, cookie, { deletions: { plans: { p1: Date.now() + 3_600_000 } } })
     expect((await pull(env, cookie)).deletions.plans.p1).toBeLessThanOrEqual(Date.now())
   })
+
+  it('deletes a plan that was stored with a time in the future', async () => {
+    const env = makeEnv()
+    const { cookie } = await register(env, 'alice')
+    await push(env, cookie, { customPlans: [plan('p1')] })
+    const ahead = Date.now() + 3_600_000
+    await env.DB.prepare('UPDATE custom_plans SET updated_at = ?1').bind(ahead).run()
+    await push(env, cookie, { deletions: { plans: { p1: ahead + 1 } } })
+    expect((await pull(env, cookie)).customPlans).toEqual([])
+  })
 })
