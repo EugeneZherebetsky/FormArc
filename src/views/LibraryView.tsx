@@ -153,7 +153,7 @@ export function LibraryView() {
         )}
       </div>
 
-      <div className="row wrap" style={{ gap: 8 }}>
+      <div className="library-selects">
         <select
           className="input"
           id="library-equipment-select"
@@ -268,7 +268,7 @@ export function LibraryView() {
                   >
                     <div className="ex-card-img">
                       <img src={ex.images[0]} alt={ex.name} loading="lazy" width={512} height={512} />
-                      <span className="ex-num">{ex.isCore ? `#${ex.id}` : `MET ${ex.met.toFixed(1)}`}</span>
+                      <span className="ex-num" data-core={ex.isCore}>{ex.isCore ? `#${ex.id}` : `MET ${ex.met.toFixed(1)}`}</span>
                     </div>
                     <div className="ex-card-body">
                       <h3>{ex.name}</h3>

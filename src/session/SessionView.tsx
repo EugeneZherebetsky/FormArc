@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { estimateSessionCalories, getAnyExercise, useCatalog } from '../data/catalog'
-import { COOL_DOWN_RU, SAFETY_RU, WARM_UP_RU } from '../data/exercises.ru'
-import { COOL_DOWN, SAFETY, WARM_UP, toBlocks } from '../data/program'
+import { toBlocks } from '../data/program'
+import { coolDownFor, safetyRules, sessionGear, warmUpFor } from '../data/routines'
 import { ExerciseSheet } from '../components/ExerciseSheet'
 import { Icon } from '../components/Icon'
 import { NumberInput } from '../components/NumberInput'
@@ -72,9 +72,7 @@ export function SessionView({ onMinimize }: { onMinimize: () => void }) {
   const phase = localizePhase(info.phase, lang)
   const sessionTitle = s.planName ?? t(`Workout ${s.workout}`, `Тренировка ${s.workout}`)
 
-  const warmupItems = WARM_UP.map((item, i) => (ru ? { ...item, ...WARM_UP_RU[i] } : item))
-  const cooldownItems = COOL_DOWN.map((item, i) => (ru ? { ...item, ...COOL_DOWN_RU[i] } : item))
-  const safetyRules = ru ? SAFETY_RU : SAFETY
+  const gear = sessionGear(s.exercises)
 
   const togglePause = () =>
     update((x) => {
@@ -258,7 +256,7 @@ export function SessionView({ onMinimize }: { onMinimize: () => void }) {
                 <h1>{t('Ready your setup', 'Проверьте снаряжение')}</h1>
               </div>
               <div className="card list">
-                {safetyRules.map((rule) => (
+                {safetyRules(gear, ru).map((rule) => (
                   <div className="list-item" key={rule.title} style={{ alignItems: 'flex-start' }}>
                     <Icon name="shield" style={{ color: 'var(--band)', flex: 'none', marginTop: 2 }} />
                     <div>
@@ -297,7 +295,7 @@ export function SessionView({ onMinimize }: { onMinimize: () => void }) {
                 <p className="muted small">{t('Tick off each move. Timed moves have a built-in timer.', 'Отмечайте упражнения. Для движений на время есть встроенный таймер.')}</p>
               </div>
               <Routine
-                items={warmupItems}
+                items={warmUpFor(gear, ru)}
                 checked={s.warmup}
                 idPrefix="warmup"
                 onToggle={(i, v) => update((x) => void (x.warmup[i] = v))}
@@ -335,7 +333,7 @@ export function SessionView({ onMinimize }: { onMinimize: () => void }) {
                 </p>
               </div>
               <Routine
-                items={cooldownItems}
+                items={coolDownFor(gear, ru)}
                 checked={s.cooldown}
                 idPrefix="cooldown"
                 onToggle={(i, v) => update((x) => void (x.cooldown[i] = v))}
@@ -492,7 +490,6 @@ function MainStep({
   const progression = sessionProgression(s, sessions, st.ex)
   const note = anchorNoteL(ex.id, settings, lang)
   const restSec = restAfter(slot.rest, settings.restOffset, s.customRest)
-  const restLabel = restSec ? `${restSec} ${t('s', 'с')}` : t('Straight on', 'Без паузы')
   const isTimed = !!slot.timed
   const unit = slot.per
     ? lang === 'ru'
@@ -504,77 +501,62 @@ function MainStep({
   const loadMode: LoadType = set.loadType ?? (typeof set.weight === 'number' && set.weight > 0 ? 'weight' : 'band')
   const weightUnit = set.weightUnit ?? settings.weightUnit
   const weightStep = weightUnit === 'kg' ? 2.5 : 5
+  const [typeOpenFor, setTypeOpenFor] = useState<number | null>(null)
+  const typeOpen = typeOpenFor === st.ex
+  const chooseType = (patch: Parameters<typeof onField>[0]) => {
+    onField(patch)
+    setTypeOpenFor(null)
+  }
 
   return (
-    <>
-      {ex.images.length > 1 ? (
-        <button
-          type="button"
-          className="figure-pair"
-          style={{ padding: 0, border: 0, background: 'none', cursor: 'zoom-in', textAlign: 'left', width: '100%' }}
-          onClick={() => onOpen(ex.id)}
-          id="set-figure"
-          aria-label={ex.name}
-        >
-          {ex.images.slice(0, 2).map((src, idx) => (
-            <div className="figure" key={src}>
-              <img src={src} alt="" loading="lazy" />
-              <span className="figure-cap">{idx === 0 ? t('Start', 'Старт') : t('Peak', 'Пик')}</span>
-            </div>
+    <div className="set-step">
+      <div className="set-hero">
+        <button type="button" className="set-thumb" onClick={() => onOpen(ex.id)} id="set-figure" aria-label={t(`How to: ${ex.name}`, `Техника: ${ex.name}`)}>
+          {ex.images.slice(0, 2).map((src) => (
+            <img key={src} src={src} alt="" />
           ))}
-          {block.length > 1 && (
-            <span className="tag tag-accent">
-              {t('Superset', 'Суперсет')} {block.map((b) => b.label).join(' + ')}
-            </span>
-          )}
         </button>
-      ) : (
-        <button type="button" className="figure set-figure" style={{ padding: 0, cursor: 'zoom-in' }} onClick={() => onOpen(ex.id)} id="set-figure" aria-label={ex.name}>
-          <img src={ex.images[0]} alt="" width={1200} height={982} />
-          {block.length > 1 && (
-            <span className="tag tag-accent">
-              {t('Superset', 'Суперсет')} {block.map((b) => b.label).join(' + ')}
+        <div className="set-title grow">
+          <div className="row between">
+            <span className="eyebrow">
+              {slot.label} · {localizeTarget(slot.target, lang)}
             </span>
-          )}
-        </button>
-      )}
-
-      <div className="set-title">
-        <div className="row between">
-          <span className="eyebrow">
-            {slot.label} · {localizeTarget(slot.target, lang)}
-          </span>
-          <div className="set-dots" aria-label={t(`Set ${st.set + 1} of ${log.sets.length}`, `Подход ${st.set + 1} из ${log.sets.length}`)}>
-            {log.sets.map((x, j) => (
-              <i key={j} data-state={j === st.set ? 'current' : x.done ? 'done' : 'todo'} />
-            ))}
+            <div className="set-dots" aria-label={t(`Set ${st.set + 1} of ${log.sets.length}`, `Подход ${st.set + 1} из ${log.sets.length}`)}>
+              {log.sets.map((x, j) => (
+                <i key={j} data-state={j === st.set ? 'current' : x.done ? 'done' : 'todo'} />
+              ))}
+            </div>
           </div>
+          <h1>{ex.name}</h1>
+          <p className="small set-target">
+            <span>{t(`Set ${st.set + 1} of ${log.sets.length}`, `Подход ${st.set + 1} из ${log.sets.length}`)}</span>
+            <span>
+              {t('target', 'цель')} <b className="num">{repsLabelL(slot, lang)}</b>
+            </span>
+            <span>{restSec ? `${t('rest', 'отдых')} ${restSec} ${t('s', 'с')}` : t('no rest', 'без паузы')}</span>
+          </p>
         </div>
-        <h1>{ex.name}</h1>
-        <p className="muted small">
-          {t(`Set ${st.set + 1} of ${log.sets.length}`, `Подход ${st.set + 1} из ${log.sets.length}`)} · {ex.setup}
+      </div>
+      {(block.length > 1 || ex.isCore) && (
+        <p className="muted small set-setup">
+          {block.length > 1 && (
+            <span className="tag tag-accent">
+              {t('Superset', 'Суперсет')} {block.map((b) => b.label).join(' + ')}
+            </span>
+          )}
+          {/* For library exercises, this is only the equipment, which the picture already shows. */}
+          {ex.isCore && ex.setup}
         </p>
-      </div>
-
-      <div className="target">
-        <div>
-          <span className="tiny muted">{t('Target', 'Цель')}</span>
-          <b className="num">{repsLabelL(slot, lang)}</b>
-        </div>
-        <div>
-          <span className="tiny muted">{t('Rest after', 'Отдых после')}</span>
-          <b className="num">{restLabel}</b>
-        </div>
-      </div>
+      )}
 
       {progression && (
         <ProgressionCard progression={progression} set={st.set} slot={slot} lang={lang} onChoose={onChooseLoad} />
       )}
       {phaseCue && (
-        <div className="callout callout-info">
+        <p className="small set-cue">
           <Icon name="info" />
           <span>{phaseCue}</span>
-        </div>
+        </p>
       )}
       {note && (
         <div className="callout callout-info">
@@ -607,46 +589,63 @@ function MainStep({
       </div>
 
       <div className="stack">
-        <div className="row between wrap" style={{ gap: 8 }}>
-          <div className="seg" role="group" aria-label={t('Load type', 'Тип нагрузки')}>
-            <button
-              type="button"
-              id="load-mode-bodyweight"
-              style={{ padding: '5px 10px', fontSize: '0.82rem' }}
-              aria-pressed={loadMode === 'bodyweight'}
-              onClick={() => onField({ loadType: 'bodyweight', weight: undefined })}
-            >
-              {t('Bodyweight', 'Свой вес')}
-            </button>
-            <button
-              type="button"
-              id="load-mode-band"
-              style={{ padding: '5px 10px', fontSize: '0.82rem' }}
-              aria-pressed={loadMode === 'band'}
-              onClick={() => onField({ loadType: 'band', weight: undefined })}
-            >
-              {t('Band', 'Лента')}
-            </button>
-            <button
-              type="button"
-              id="load-mode-weight"
-              style={{ padding: '5px 10px', fontSize: '0.82rem' }}
-              aria-pressed={loadMode === 'weight'}
-              onClick={() =>
-                onField({ loadType: 'weight', weight: set.weight && set.weight > 0 ? set.weight : 10, weightUnit })
-              }
-            >
-              {t('Weight', 'Вес')}
-            </button>
-          </div>
-          <span className="tiny muted">
+        <div className="row between">
+          <span className="label">
             {loadMode === 'bodyweight'
-              ? t('Bodyweight · no external load', 'Свой вес · без отягощения')
+              ? t('Bodyweight', 'Свой вес')
               : loadMode === 'weight'
-                ? formatLoadL(set, lang)
-                : `${bandLabelL(set.band, lang)} · ${t('suggested', 'реком.')} ${ex.bandLabel}`}
+                ? t('Weight', 'Вес')
+                : `${t('Band', 'Лента')}: ${bandLabelL(set.band, lang)}`}
+            {loadMode === 'band' && ex.isCore && (
+              <span className="tiny muted">
+                {' '}
+                · {t('suggested', 'реком.')} {ex.bandLabel}
+              </span>
+            )}
           </span>
+          <button
+            type="button"
+            className="btn btn-quiet load-change"
+            id="load-type-change"
+            aria-expanded={typeOpen}
+            onClick={() => setTypeOpenFor(typeOpen ? null : st.ex)}
+          >
+            {t('Change type', 'Сменить тип')}
+          </button>
         </div>
+        {typeOpen && (
+            <div className="seg" role="group" aria-label={t('Load type', 'Тип нагрузки')}>
+              <button
+                type="button"
+                id="load-mode-bodyweight"
+                style={{ padding: '5px 10px', fontSize: '0.82rem' }}
+                aria-pressed={loadMode === 'bodyweight'}
+                onClick={() => chooseType({ loadType: 'bodyweight', weight: undefined })}
+              >
+                {t('Bodyweight', 'Свой вес')}
+              </button>
+              <button
+                type="button"
+                id="load-mode-band"
+                style={{ padding: '5px 10px', fontSize: '0.82rem' }}
+                aria-pressed={loadMode === 'band'}
+                onClick={() => chooseType({ loadType: 'band', weight: undefined })}
+              >
+                {t('Band', 'Лента')}
+              </button>
+              <button
+                type="button"
+                id="load-mode-weight"
+                style={{ padding: '5px 10px', fontSize: '0.82rem' }}
+                aria-pressed={loadMode === 'weight'}
+                onClick={() =>
+                  chooseType({ loadType: 'weight', weight: set.weight && set.weight > 0 ? set.weight : 10, weightUnit })
+                }
+              >
+                {t('Weight', 'Вес')}
+              </button>
+            </div>
+        )}
 
         {loadMode === 'bodyweight' ? null : loadMode === 'weight' ? (
           <div className="stepper">
@@ -708,7 +707,7 @@ function MainStep({
           <span>{ex.tip}</span>
         </div>
       )}
-    </>
+    </div>
   )
 }
 
@@ -729,37 +728,34 @@ function ProgressionCard({
   const from = formatLoadL(progression.from[set], lang)
   const to = progression.to && formatLoadL(progression.to[set], lang)
   return (
-    <div className="callout callout-band" id="progression-card" style={{ alignItems: 'flex-start' }}>
-      <Icon name="up" />
-      <div className="stack" style={{ gap: 8, alignItems: 'flex-start' }}>
-        {progression.accepted ? (
-          <span>
-            <b>{t(`Level up: ${to}.`, `Усложнение: ${to}.`)}</b> {t(`Last time: ${from}.`, `В прошлый раз: ${from}.`)}
-          </span>
-        ) : (
-          <span>
-            <b>{t('Level up.', 'Пора усложнять.')}</b>{' '}
-            {t(`You hit ${slot.repMax} on every set last time.`, `В прошлый раз вы сделали по ${slot.repMax} во всех подходах.`)}{' '}
-            {to
+    <div className="callout callout-band progression" id="progression-card">
+      <div className="grow">
+        <b>{progression.accepted ? t(`Level up: ${to}`, `Усложнение: ${to}`) : `${t('Level up', 'Пора усложнять')}${to ? `: ${to}` : ''}`}</b>
+        <div className="small">
+          {progression.accepted
+            ? t(`Last time: ${from}`, `В прошлый раз: ${from}`)
+            : to
               ? t(
-                  `Try ${to} from ${slot.repMin} reps, or keep ${from}.`,
-                  `Попробуйте: ${to}, от ${slot.repMin} повт. Или оставьте: ${from}.`,
+                  `${slot.repMax} on every set with ${from}. Start from ${slot.repMin}.`,
+                  `По ${slot.repMax} во всех подходах (${from}). Начните с ${slot.repMin}.`,
                 )
-              : t('Make it harder: slow the return or pause at the hardest point.', 'Усложните: замедлите возврат или сделайте паузу в самой тяжёлой точке.')}
-          </span>
-        )}
-        {to && (
-          <button
-            type="button"
-            className={progression.accepted ? 'btn btn-ghost' : 'btn btn-primary'}
-            style={{ minHeight: 40, padding: '0 14px' }}
-            id={progression.accepted ? 'progression-undo' : 'progression-accept'}
-            onClick={() => onChoose(progression, !progression.accepted)}
-          >
-            {progression.accepted ? t(`Back to ${from}`, `Вернуть: ${from}`) : t(`Use ${to}`, `Взять: ${to}`)}
-          </button>
-        )}
+              : t(
+                  `${slot.repMax} on every set. Slow the return or pause at the hardest point.`,
+                  `По ${slot.repMax} во всех подходах. Замедлите возврат или сделайте паузу в самой тяжёлой точке.`,
+                )}
+        </div>
       </div>
+      {to && (
+        <button
+          type="button"
+          className={progression.accepted ? 'btn btn-ghost' : 'btn btn-primary'}
+          aria-label={progression.accepted ? t(`Back to ${from}`, `Вернуть: ${from}`) : t(`Use ${to}`, `Взять: ${to}`)}
+          id={progression.accepted ? 'progression-undo' : 'progression-accept'}
+          onClick={() => onChoose(progression, !progression.accepted)}
+        >
+          {progression.accepted ? t('Undo', 'Вернуть') : t('Use', 'Взять')}
+        </button>
+      )}
     </div>
   )
 }

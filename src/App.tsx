@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { COOL_DOWN, WARM_UP } from './data/program'
 import { Icon } from './components/Icon'
 import type { IconName } from './components/Icon'
@@ -78,6 +78,12 @@ function AppShell() {
     document.documentElement.lang = lang
     document.title = lang === 'ru' ? 'FormArc — Тренировки, сила и мобильность' : 'FormArc — Strength, Mobility & Workout Tracker'
   }, [lang])
+
+  // Every tab opens at its top, not at the scroll position of the tab before it.
+  // The braces matter: newer browsers return a promise here, which React would call as a cleanup function.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0)
+  }, [tab])
 
   const showToast = useCallback((msg: string) => {
     setToast(msg)
