@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { mergeSettings, settleSession, settleTime } from '../../src/lib/sync'
+import { DEFAULT_SETTINGS } from '../../src/lib/types'
+import type { Session } from '../../src/lib/types'
 import { call, makeEnv, register } from './helpers'
 
 const session = (id: string, endedAt = 2_000) => ({
@@ -200,5 +203,39 @@ describe('sync', () => {
     const res = await push(env, b.cookie, { sessions: [session('s1')], customPlans: [plan('p1')] })
     expect(res.rejected).toMatchObject({ sessions: ['s1'], plans: ['p1'] })
     expect((await call(env, '/api/sessions', { method: 'POST', cookie: b.cookie, body: session('s1') })).status).toBe(409)
+  })
+
+  it('returns the time it stored, so a device with a fast clock stops sending its old copy', async () => {
+    const env = makeEnv()
+    const { cookie } = await register(env, 'alice')
+    const ahead = Date.now() + 3_600_000
+    const save = async (path: string, method: string, body: unknown) =>
+      ((await (await call(env, path, { method, cookie, body })).json()) as { serverTime: number }).serverTime
+    const sentPlan = plan('p1', 'Fast', ahead)
+    const sentSettings = { ...DEFAULT_SETTINGS, updatedAt: ahead }
+    const localPlan = settleTime(sentPlan, sentPlan, await save('/api/plans', 'POST', sentPlan))
+    const localSettings = settleTime(sentSettings, sentSettings, await save('/api/settings', 'PUT', sentSettings))
+    const stored = await pull(env, cookie)
+    expect(stored.customPlans[0].updatedAt).toBe(localPlan.updatedAt)
+    expect(mergeSettings(localSettings, stored.settings as typeof localSettings).localIsNewer).toBe(false)
+  })
+
+  it('moves a workout that ended in the future back to now, on the server and on the device', async () => {
+    const env = makeEnv()
+    const { cookie } = await register(env, 'alice')
+    const ahead = Date.now() + 3_600_000
+    const sent = { ...session('s1', ahead), startedAt: ahead - 1_800_000 } as unknown as Session
+    const res = await call(env, '/api/sessions', { method: 'POST', cookie, body: sent })
+    const { serverTime } = (await res.json()) as { serverTime: number }
+    const stored = (await pull(env, cookie)).sessions[0] as unknown as Session
+    expect([stored.startedAt, stored.endedAt]).toEqual([serverTime - 1_800_000, serverTime])
+    expect(settleSession(sent, sent, serverTime)).toMatchObject({ startedAt: stored.startedAt, endedAt: stored.endedAt })
+  })
+
+  it('does not let a plan deletion from a fast clock block later changes', async () => {
+    const env = makeEnv()
+    const { cookie } = await register(env, 'alice')
+    await push(env, cookie, { deletions: { plans: { p1: Date.now() + 3_600_000 } } })
+    expect((await pull(env, cookie)).deletions.plans.p1).toBeLessThanOrEqual(Date.now())
   })
 })
