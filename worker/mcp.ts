@@ -629,9 +629,9 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
     ])
     const settings = settingsRow ? (JSON.parse(settingsRow.value_json) as Partial<Settings>) : {}
     const timeZone = resolveTimeZone(undefined, settings.timeZone)
-    const library = new Map<ExerciseId, { name: string; bodyPart: string | null }>([
+    const library = new Map<ExerciseId, { name: string; bodyPart: string | null; bodyweight?: boolean }>([
       ...CORE_EXERCISES_META.map((c) => [c.id, c] as const),
-      ...repdb.map((e) => [e.id, { name: e.name_en, bodyPart: e.body_part ?? null }] as const),
+      ...repdb.map((e) => [e.id, { name: e.name_en, bodyPart: e.body_part ?? null, bodyweight: (e.equipment ?? 'bodyweight') === 'bodyweight' }] as const),
     ])
     return describeCheckin({
       today: formatCalendarDate(Date.now(), timeZone),
@@ -642,6 +642,8 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
       body,
       schedule: Object.values(settings.schedule ?? {}).filter((x) => isCalendarDate(x.date)),
       cycleStart: settings.programStart ?? null,
+      weightUnit: settings.weightUnit ?? 'kg',
+      isBodyweight: (id) => library.get(canonicalExerciseId(id))?.bodyweight ?? false,
       nameOf: (id) => library.get(canonicalExerciseId(id))?.name ?? String(id),
       bodyPartOf: (id) => library.get(canonicalExerciseId(id))?.bodyPart ?? null,
       formatLoad: formatSetLoad,

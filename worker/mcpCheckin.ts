@@ -1,11 +1,11 @@
 // The weekly check-in: one week of training next to the week before it, and what the next week could change.
 import { breakOn, daysBetween, plannedDates, walkTarget, weeksBetween, weightTarget } from '../src/lib/programs'
-import { carriedSets, isRecoverWeek, parseISO, startOfWeek, weekInfo } from '../src/lib/progress'
+import { isRecoverWeek, parseISO, startOfWeek, startingSets, weekInfo } from '../src/lib/progress'
 import { sessionProgression } from '../src/lib/progression'
 import type { Load } from '../src/lib/progression'
 import { addDaysISO, dateToISO } from '../src/lib/schedule'
 import type { BodyLog, BodyMetric, Program } from '../src/lib/tracking'
-import type { CustomPlan, ExerciseId, ExerciseLog, ScheduledWorkout, Session, SetLog } from '../src/lib/types'
+import type { CustomPlan, ExerciseId, ExerciseLog, ScheduledWorkout, Session, WeightUnit } from '../src/lib/types'
 
 export interface CheckinSource {
   today: string
@@ -19,6 +19,8 @@ export interface CheckinSource {
   schedule: ScheduledWorkout[]
   /** Start of the app's own 8-week cycle, which has lighter Recover weeks. */
   cycleStart: string | null
+  weightUnit: WeightUnit
+  isBodyweight: (id: ExerciseId) => boolean
   nameOf: (id: ExerciseId) => string
   bodyPartOf: (id: ExerciseId) => string | null
   formatLoad: (load: Load) => string
@@ -29,6 +31,9 @@ const average = (values: number[]) => (values.length ? round1(values.reduce((a, 
 const weekFrom = (monday: string) => ({ from: monday, to: addDaysISO(parseISO(monday), 6) })
 const doneSets = (e: ExerciseLog) => e.sets.filter((s) => s.done)
 const label = (s: Pick<Session, 'planName' | 'workout'>) => s.planName ?? `Workout ${s.workout}`
+
+const cycleWeek = (src: CheckinSource, date: string) => weekInfo(src.cycleStart, parseISO(date)).week
+const inRecover = (src: CheckinSource, date: string) => isRecoverWeek(cycleWeek(src, date))
 
 function checkedWeek(today: string, weekOf: string | null) {
   if (weekOf) return weekFrom(dateToISO(startOfWeek(parseISO(weekOf))))
@@ -65,22 +70,26 @@ function matchSchedule(planned: ScheduledWorkout[], sessions: CheckinSource['ses
 }
 
 /** Exercises whose every set reached the top of the range, as the app suggests them before a workout. */
-function readyForMore(src: CheckinSource, week: number) {
+function readyForMore(src: CheckinSource, next: { from: string; to: string }) {
   return src.plans.flatMap((plan) => {
-    const slots = plan.items.map((x) => ({ repMax: x.repMax }))
-    const exercises = plan.items.map((item, i): ExerciseLog | null => {
-      const carried = carriedSets(src.sessions, plan, i)
-      if (!carried && !item.loadType) return null
-      const sets = Array.from({ length: item.sets }, (_, k): SetLog => {
-        const load = carried ? carried[Math.min(k, carried.length - 1)] : { ...item, band: item.band ?? 0 }
-        return { reps: item.repMin, loadType: load.loadType, band: load.band, weight: load.weight, weightUnit: load.weightUnit, done: false }
-      })
-      return { slotId: String(i + 1), exerciseId: item.exerciseId, ...(item.timed ? { timed: true } : {}), sets }
-    })
+    // Recover weeks can start on any weekday, so look at the days this plan is scheduled for.
+    const scheduled = src.schedule.filter((x) => x.planId === plan.id && next.from <= x.date && x.date <= next.to).map((x) => x.date)
+    const normalDay = (scheduled.length ? scheduled : daysBetween(next.from, next.to)).find((d) => !inRecover(src, d))
+    if (!normalDay) return []
+    const running = {
+      planId: plan.id,
+      week: cycleWeek(src, normalDay),
+      slots: plan.items,
+      exercises: plan.items.map((item, i): ExerciseLog => ({
+        slotId: String(i + 1),
+        exerciseId: item.exerciseId,
+        ...(item.timed ? { timed: true } : {}),
+        // The library's band is only for exercises never done before, which get no suggestion.
+        sets: startingSets(plan, src.sessions, i, src.weightUnit, { band: 0, bodyweight: src.isBodyweight(item.exerciseId) }),
+      })),
+    }
     return plan.items.flatMap((item, i) => {
-      if (!exercises[i]) return []
-      const all = exercises.map((e, k) => e ?? { slotId: String(k + 1), exerciseId: plan.items[k].exerciseId, sets: [] })
-      const p = sessionProgression({ planId: plan.id, week, exercises: all, slots }, src.sessions, i)
+      const p = sessionProgression(running, src.sessions, i)
       if (!p || p.accepted) return []
       return [
         {
@@ -150,7 +159,6 @@ export function describeCheckin(src: CheckinSource) {
     }
   }
 
-  const cycleWeek = weekInfo(src.cycleStart, parseISO(next.from)).week
   return {
     today,
     weekIsOver: week.to < today,
@@ -173,10 +181,11 @@ export function describeCheckin(src: CheckinSource) {
     })),
     scheduled: matchSchedule(planned(week), sessionsIn(week), today),
     program: programWeek(week),
-    readyForMore: readyForMore(src, cycleWeek),
+    readyForMore: readyForMore(src, next),
     nextWeek: {
       ...next,
-      recoverWeek: isRecoverWeek(cycleWeek),
+      /** Days in a Recover week, which uses lighter loads. It can start on any weekday. */
+      recoverDays: daysBetween(next.from, next.to).filter((d) => inRecover(src, d)),
       scheduled: planned(next).map((p) => ({ date: p.date, workout: p.planName ?? `Workout ${p.kind}`, planId: p.planId ?? null })),
       program: programWeek(next),
     },
@@ -188,7 +197,7 @@ export const CHECKIN_PROMPT = `Do my weekly FormArc check-in.
 
 1. Call get_weekly_checkin once. It has the week, the week before it, my program and next week's schedule. Call another tool only when something in it needs a closer look.
 2. Tell me briefly how the week went: workouts done against planned, effort, body weight and walking against the targets. Say when a value was not recorded, and don't guess it.
-3. Suggest at most three changes for next week, each with its reason from the data. Exercises in readyForMore reached the top of their range. Don't add load in a Recover week, during a break, or when effort was 9 or higher. The app offers the heavier load itself before the workout, so changing the plan for that is optional.
+3. Suggest at most three changes for next week, each with its reason from the data. Exercises in readyForMore reached the top of their range. Don't add load on nextWeek.recoverDays, during a break, or when effort was 9 or higher. The app offers the heavier load itself before the workout, so changing the plan for that is optional.
 4. Change nothing yet. Ask me which suggestions to apply, and save only those. In save_plan, send every exercise of the plan, and leave out the load where it should stay the same.
 
 You are not a doctor. If my notes mention pain or an injury, suggest easing off and asking a professional.`

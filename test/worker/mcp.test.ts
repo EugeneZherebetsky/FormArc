@@ -195,7 +195,7 @@ describe('MCP weekly check-in', () => {
       previousWeek: { from: '2025-12-29', to: '2026-01-04', workouts: 1, averageWeightKg: 82, walkedKm: null },
       workouts: [{ date: '2026-01-05' }, { date: '2026-01-08', notes: 'Good', exercises: [{ name: 'Bench Press' }] }],
       program: null,
-      nextWeek: { from: '2026-01-12', to: '2026-01-18', recoverWeek: false, scheduled: [{ date: '2026-01-12', workout: 'Push', planId: 'p1' }] },
+      nextWeek: { from: '2026-01-12', to: '2026-01-18', recoverDays: [], scheduled: [{ date: '2026-01-12', workout: 'Push', planId: 'p1' }] },
     })
     expect(r.scheduled).toEqual([
       { date: '2026-01-05', workout: 'Push', status: 'done' },
@@ -217,7 +217,36 @@ describe('MCP weekly check-in', () => {
     ])
     // The eighth week of the cycle starts on 12 January.
     await push({ settings: { ...settings, updatedAt: 6, programStart: '2025-11-24' } })
-    expect(await tool('get_weekly_checkin', { weekOf: '2026-01-07' })).toMatchObject({ readyForMore: [], nextWeek: { recoverWeek: true } })
+    expect(await tool('get_weekly_checkin', { weekOf: '2026-01-07' })).toMatchObject({ readyForMore: [], nextWeek: { recoverDays: { length: 7 } } })
+  })
+
+  it('goes by the days of the workouts when the Recover week starts midweek', async () => {
+    const { tool, push } = await setUp('read')
+    const sets = [{ band: 0, done: true, ...top }, { band: 0, done: true, ...top }]
+    await push({
+      customPlans: [plan([item()], at('2025-12-01'))],
+      sessions: [workout(at('2026-01-07'), 'bench-press', {}, { exercises: [{ slotId: '1', exerciseId: 'bench-press', sets }] })],
+    })
+    // The eighth week of the cycle starts on Thursday 15 January.
+    const checkin = async (updatedAt: number, ...dates: string[]) => {
+      await push({ settings: { ...DEFAULT_SETTINGS, updatedAt, programStart: '2025-11-27', schedule: scheduled(...dates) } })
+      return tool<{ readyForMore: Obj[]; nextWeek: Obj }>('get_weekly_checkin', { weekOf: '2026-01-07' })
+    }
+    const late = await checkin(6, '2026-01-16')
+    expect(late.nextWeek.recoverDays).toEqual(['2026-01-15', '2026-01-16', '2026-01-17', '2026-01-18'])
+    expect(late.readyForMore).toEqual([])
+    expect((await checkin(7, '2026-01-13', '2026-01-16')).readyForMore).toHaveLength(1)
+  })
+
+  it('uses earlier loads for a plan that was saved later without any', async () => {
+    const { tool, push } = await setUp('read')
+    const sets = [{ band: 0, done: true, ...top }, { band: 0, done: true, ...top }]
+    const noLoad = item({ loadType: undefined, weight: undefined, weightUnit: undefined })
+    await push({
+      customPlans: [plan([noLoad], at('2026-01-09'))],
+      sessions: [workout(at('2026-01-07'), 'bench-press', {}, { exercises: [{ slotId: '1', exerciseId: 'bench-press', sets }] })],
+    })
+    expect(await tool('get_weekly_checkin', { weekOf: '2026-01-07' })).toMatchObject({ readyForMore: [{ suggestedLoads: ['42.5 kg', '42.5 kg'] }] })
   })
 
   it('shows the program targets of both weeks', async () => {

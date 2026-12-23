@@ -1,7 +1,7 @@
 import { canonicalExerciseId } from '../data/exerciseIds'
 import { PHASES, WORKOUTS, slotKey, toBlocks } from '../data/program'
 import type { Phase, PhaseId, Slot } from '../data/program'
-import type { CustomPlan, CustomPlanItem, ExerciseId, ExerciseLog, Session, SetLog, Settings, WorkoutId } from './types'
+import type { BandLevel, CustomPlan, CustomPlanItem, ExerciseId, ExerciseLog, Session, SetLog, Settings, WeightUnit, WorkoutId } from './types'
 
 const DAY = 86_400_000
 
@@ -136,6 +136,41 @@ export function carriedSets(sessions: Session[], plan: Pick<CustomPlan, 'id' | '
     if (done.length > 0) return done
   }
   return null
+}
+
+/** The sets a workout with the plan starts with. `library` is used where neither the plan nor earlier workouts have a load. */
+export function startingSets(
+  plan: CustomPlan,
+  sessions: Session[],
+  index: number,
+  unit: WeightUnit,
+  library: { band: BandLevel; bodyweight: boolean },
+): SetLog[] {
+  const item = plan.items[index]
+  const carried = carriedSets(sessions, plan, index)
+  const last = lastLogFor(sessions, item.exerciseId, { skipRecover: true }) ?? lastLogFor(sessions, item.exerciseId)
+  return Array.from({ length: item.sets }, (_, k) => {
+    if (carried) {
+      const { reps, loadType, band, weight, weightUnit } = carried[Math.min(k, carried.length - 1)]
+      return {
+        reps,
+        ...(loadType ? { loadType } : {}),
+        band,
+        ...(weight ? { weight, weightUnit: weightUnit ?? unit } : {}),
+        done: false,
+      }
+    }
+    const prev = last?.log.sets[Math.min(k, last.log.sets.length - 1)]
+    const loadType = item.loadType ?? prev?.loadType ?? (prev?.weight ? 'weight' : library.bodyweight ? 'bodyweight' : 'band')
+    const weight = loadType === 'weight' ? (item.weight ?? prev?.weight) : undefined
+    return {
+      reps: prev?.reps ?? item.repMin,
+      ...(loadType === 'bodyweight' ? { loadType } : {}),
+      band: item.band ?? prev?.band ?? library.band,
+      ...(weight ? { weight, weightUnit: item.weightUnit ?? prev?.weightUnit ?? unit } : {}),
+      done: false,
+    }
+  })
 }
 
 /**

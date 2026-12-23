@@ -1,7 +1,7 @@
 import { getAnyExercise } from '../data/catalog'
 import { WORKOUTS, toBlocks } from '../data/program'
 import type { Slot } from '../data/program'
-import { carriedSets, isRecoverWeek, lastLogFor, resolveExercise, setsFor, weekInfo } from './progress'
+import { isRecoverWeek, lastLogFor, resolveExercise, setsFor, startingSets, weekInfo } from './progress'
 import type { CustomPlan, ExerciseLog, Session, SessionKind, Settings, WorkoutId } from './types'
 
 export type Stage = 'safety' | 'warmup' | 'main' | 'cooldown' | 'finish'
@@ -151,41 +151,14 @@ export function createCustomSession(
     }
   })
   const exercises: ExerciseLog[] = slots.map((slot, idx) => {
-    const item = plan.items[idx]
-    const last = lastLogFor(sessions, slot.exerciseId, { skipRecover: true }) ?? lastLogFor(sessions, slot.exerciseId)
     const ex = getAnyExercise(slot.exerciseId)
-    const carried = carriedSets(sessions, plan, idx)
     return {
       slotId: slot.label,
       exerciseId: slot.exerciseId,
       ...(slot.timed ? { timed: true } : {}),
-      sets: Array.from({ length: slot.maxSets }, (_, k) => {
-        if (carried) {
-          const { reps, loadType, band, weight, weightUnit } = carried[Math.min(k, carried.length - 1)]
-          return {
-            reps,
-            ...(loadType ? { loadType } : {}),
-            band,
-            ...(weight ? { weight, weightUnit: weightUnit ?? settings.weightUnit } : {}),
-            done: false,
-          }
-        }
-        const prev = last?.log.sets[Math.min(k, last.log.sets.length - 1)]
-        const inferredLoadType =
-          item.loadType ??
-          prev?.loadType ??
-          (prev?.weight ? 'weight' : !ex.isCore && ex.equipmentSlug === 'bodyweight' ? 'bodyweight' : 'band')
-        const useWeight = inferredLoadType === 'weight'
-        const weight = useWeight ? (item.weight ?? prev?.weight) : undefined
-        const weightUnit = item.weightUnit ?? prev?.weightUnit ?? settings.weightUnit
-        const band = item.band ?? prev?.band ?? ex.band
-        return {
-          reps: prev?.reps ?? slot.repMin,
-          ...(inferredLoadType === 'bodyweight' ? { loadType: 'bodyweight' as const } : {}),
-          band,
-          ...(weight ? { weight, weightUnit } : {}),
-          done: false,
-        }
+      sets: startingSets(plan, sessions, idx, settings.weightUnit, {
+        band: ex.band,
+        bodyweight: !ex.isCore && ex.equipmentSlug === 'bodyweight',
       }),
     }
   })
