@@ -512,9 +512,13 @@ function MainStep({
     <div className="set-step">
       <div className="set-hero">
         <button type="button" className="set-thumb" onClick={() => onOpen(ex.id)} id="set-figure" aria-label={t(`How to: ${ex.name}`, `Техника: ${ex.name}`)}>
-          {ex.images.slice(0, 2).map((src) => (
-            <img key={src} src={src} alt="" />
-          ))}
+          {ex.motionUrl && /\.(mp4|webm)(\?|#|$)/i.test(ex.motionUrl) ? (
+            <video src={ex.motionUrl} poster={ex.images[0]} autoPlay loop muted playsInline />
+          ) : ex.motionUrl ? (
+            <img src={ex.motionUrl} alt="" />
+          ) : (
+            ex.images.slice(0, 2).map((src) => <img key={src} src={src} alt="" />)
+          )}
         </button>
         <div className="set-title grow">
           <div className="row between">
