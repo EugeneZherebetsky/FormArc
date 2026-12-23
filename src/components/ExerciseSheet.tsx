@@ -17,6 +17,7 @@ import { exerciseTrend, trendValue } from '../lib/progression'
 import type { Trend } from '../lib/progression'
 import { useStore } from '../lib/store'
 import type { ExerciseId, SetLog } from '../lib/types'
+import { ExerciseFigure } from './ExerciseFigure'
 import { Icon } from './Icon'
 import { LineChart, Sheet } from './ui'
 
@@ -46,20 +47,7 @@ export function ExerciseSheet({ id, onClose }: { id: ExerciseId; onClose: () => 
 
   return (
     <Sheet title={ex.name} eyebrow={eyebrow} onClose={onClose} id="exercise-sheet">
-      {ex.images.length > 1 ? (
-        <div className="figure-pair">
-          {ex.images.slice(0, 2).map((src, idx) => (
-            <div className="figure" key={src}>
-              <img src={src} alt={`${ex.name} (${idx === 0 ? t('Start', 'Старт') : t('Peak', 'Пик')})`} loading="lazy" />
-              <span className="figure-cap">{idx === 0 ? t('Start', 'Старт') : t('Peak', 'Пик')}</span>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="figure">
-          <img src={ex.images[0]} alt={ex.name} width={512} height={512} />
-        </div>
-      )}
+      <ExerciseFigure key={String(canonId)} name={ex.name} images={ex.images} motionUrl={ex.motionUrl} />
 
       <div className="row wrap">
         <span className="tag tag-band">

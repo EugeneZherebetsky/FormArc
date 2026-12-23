@@ -30,6 +30,7 @@ export interface RepDbExercise {
       start?: string
       peak?: string
       main?: string
+      animation?: string
     }
   }
 }
@@ -261,6 +262,7 @@ export interface UnifiedExercise {
   unilateral?: boolean
   met: number
   images: string[]
+  motionUrl?: string
 }
 
 function flatImagesFor(c: RepDbExercise): string[] {
@@ -271,6 +273,11 @@ function flatImagesFor(c: RepDbExercise): string[] {
   if (flat.peak) list.push(`${REPDB_BASE}${flat.peak}`)
   if (list.length === 0 && flat.main) list.push(`${REPDB_BASE}${flat.main}`)
   return list
+}
+
+function flatMotionFor(c: RepDbExercise): string | undefined {
+  const anim = c.images?.flat?.animation
+  return anim ? `${REPDB_BASE}${anim}` : undefined
 }
 
 const ANCHOR_CUE_RE = /\b(anchor|door|attach|loop.{0,20}(bar|post|pole|rack|rig|overhead|frame|fixed point))\b/i
@@ -344,6 +351,7 @@ function repdbToUnified(c: RepDbExercise, lang: Language): UnifiedExercise {
     unilateral: c.is_unilateral,
     met: typeof c.met === 'number' && Number.isFinite(c.met) ? c.met : 4.0,
     images: flatImagesFor(c),
+    motionUrl: flatMotionFor(c),
   }
 }
 
