@@ -1,6 +1,6 @@
 # FormArc — Strength, Mobility & Workout Tracker
 
-A personal training web app built with React 19, TypeScript, Vite, and **Cloudflare Workers + D1 (SQLite)** — covering **744 illustrated exercises** across bodyweight, resistance bands, dumbbells, barbells, kettlebells, cables, machines, and mobility/mat routines, with custom daily plans, 6 quick-start presets, timed hold targets, MET calorie estimates, and an 8-week progression tracker.
+A personal training web app built with React 19, TypeScript, Vite, and **Cloudflare Workers + D1 (SQLite)** — covering **744 illustrated exercises** across bodyweight, resistance bands, dumbbells, barbells, kettlebells, cables, machines, and mobility/mat routines, with custom daily plans, 7 quick-start presets, timed hold targets, MET calorie estimates, and an 8-week progression tracker.
 
 ## Features
 - **Guided Workout Player**: Pre-workout safety check and 5-minute warm-up checklist matched to the workout's equipment (`src/data/routines.ts`), with built-in hold timers, set-by-set rep and band strength logging (with superset grouping), full-screen rest countdown timer (`±15 s`, custom time, pause, audio/vibration cues, "Up next" preview), 5-minute cool-down stretches, and session summary with RPE and notes.
@@ -88,6 +88,14 @@ FormArc exposes a per-user **Streamable HTTP MCP** endpoint at `https://fit.ezhe
 - **Read tools**: `get_training_summary`, `list_sessions`, `get_exercise_progress`, `list_plans`, `get_schedule`, `list_programs`, `get_body_metrics`, `get_weekly_checkin`, `search_exercises`. `list_plans` returns the loads the next workout starts with, not the ones the plan was saved with. The equipment filter `band` finds both resistance and loop bands.
 - **Write tools** *(only when token has `Read & Write` scope)*: `save_plan`, `schedule_workout`, `unschedule_workout`, `log_body_entry`. Programs are read-only here, because saving one also fills the schedule, which only the website does.
 - **Weekly check-in**: `get_weekly_checkin` returns one week next to the week before it, with program targets, missed workouts and exercises ready for more. The prompt `weekly_checkin` tells an assistant how to go through it and to ask before changing anything.
+
+## Shared with the Android app
+A daily job in [FormArc_Android](https://github.com/EugeneZherebetsky/FormArc_Android) copies these from `main` and opens a pull request there when they changed:
+- `public/repdb/` and `public/exercises/`: exercise data and pictures
+- `src/data/presets.json`: preset plans, with weights in kg
+- `test/fixtures/training-rules.json`: test cases that both apps must pass
+
+Keep these paths, or change them in the Android repo's `scripts/sync-from-web.sh` too. Everything else, such as screens and the code behind the rules, has to be ported by hand.
 
 ## Opening without internet
 - `sw/sw.js` is the service worker. `npm run build` writes it to `dist/sw.js` with the list of the app's files and their hashes (`vite.config.ts`). A new file outside `/assets` that the app needs offline must be added to `OFFLINE_FILES` there.
