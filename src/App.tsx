@@ -91,7 +91,7 @@ function AppShell() {
   }, [lang])
 
   const updateReady = useUpdateReady()
-  useOfflinePictures(customPlans)
+  useOfflinePictures(customPlans, settings)
 
   // Load the other screens before they are needed, so that a lost connection can't keep one from opening.
   useEffect(() => {
