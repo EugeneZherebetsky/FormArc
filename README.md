@@ -85,8 +85,9 @@ FormArc exposes a per-user **Streamable HTTP MCP** endpoint at `https://fit.ezhe
      }
    }
    ```
-- **Read tools**: `get_training_summary`, `list_sessions`, `get_exercise_progress`, `list_plans`, `get_schedule`, `list_programs`, `get_body_metrics`, `search_exercises`. `list_plans` returns the loads the next workout starts with, not the ones the plan was saved with. The equipment filter `band` finds both resistance and loop bands.
+- **Read tools**: `get_training_summary`, `list_sessions`, `get_exercise_progress`, `list_plans`, `get_schedule`, `list_programs`, `get_body_metrics`, `get_weekly_checkin`, `search_exercises`. `list_plans` returns the loads the next workout starts with, not the ones the plan was saved with. The equipment filter `band` finds both resistance and loop bands.
 - **Write tools** *(only when token has `Read & Write` scope)*: `save_plan`, `schedule_workout`, `unschedule_workout`, `log_body_entry`. Programs are read-only here, because saving one also fills the schedule, which only the website does.
+- **Weekly check-in**: `get_weekly_checkin` returns one week next to the week before it, with program targets, missed workouts and exercises ready for more. The prompt `weekly_checkin` tells an assistant how to go through it and to ask before changing anything.
 
 ## Internal names
 The app was first called BandFit. Some internal identifiers keep that name on purpose, because renaming them would break existing deployments or user data:

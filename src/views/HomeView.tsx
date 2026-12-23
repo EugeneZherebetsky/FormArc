@@ -24,7 +24,7 @@ import {
   weekStreak,
   withCarriedLoads,
 } from '../lib/progress'
-import { progressHints } from '../lib/progression'
+import { progressHints } from '../lib/progressHints'
 import { elapsedMs } from '../lib/session'
 import { useStore } from '../lib/store'
 import { fmtClock, useNow } from '../lib/timer'
