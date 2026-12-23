@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { exerciseThumb, getAnyExercise, useCatalog } from '../data/catalog'
-import { WORKOUTS } from '../data/program'
+import { WORKOUTS, type PhaseId } from '../data/program'
 import { AuthSheet } from '../components/AuthSheet'
 import { CustomPlanSheet } from '../components/CustomPlanSheet'
 import { ExerciseSheet } from '../components/ExerciseSheet'
@@ -22,6 +22,8 @@ import {
 import {
   estimateCustomMinutes,
   phaseForPlanWeek,
+  resolveExercise,
+  setsFor,
   todayISO,
   weekInfo,
   weekStreak,
@@ -31,10 +33,18 @@ import { progressHints } from '../lib/progression'
 import { elapsedMs } from '../lib/session'
 import { useStore } from '../lib/store'
 import { fmtClock, useNow } from '../lib/timer'
-import type { CustomPlan, ExerciseId, ScheduledWorkout, WorkoutId } from '../lib/types'
+import type { CustomPlan, ExerciseId, ScheduledWorkout, Settings, WorkoutId } from '../lib/types'
 
 /** Exercise pictures on the card of today's workout. */
 const TODAY_PICTURES = 5
+
+/** The exercises and sets a built-in workout starts with: saved swaps, no anchor and lighter weeks included. */
+function builtInItems(workout: WorkoutId, settings: Settings, phase: PhaseId) {
+  return WORKOUTS[workout].slots.map((slot) => ({
+    exerciseId: resolveExercise(workout, slot, settings),
+    sets: setsFor(slot, phase),
+  }))
+}
 
 export function HomeView({
   onStart,
@@ -89,7 +99,7 @@ export function HomeView({
   // Exercises and sets of today's workout. Null when its plan was deleted.
   const todayItems =
     plannedToday && plannedToday.kind !== 'Custom'
-      ? WORKOUTS[plannedToday.kind].slots.map((slot) => ({ exerciseId: slot.exerciseId, sets: slot.maxSets }))
+      ? builtInItems(plannedToday.kind, settings, info.phase.id)
       : (todayPlan?.items ?? null)
 
   const saveScheduled = (item: ScheduledWorkout, previousDate?: string) => {
