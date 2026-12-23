@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createCustomSession } from '../../src/lib/session'
 import { DEFAULT_SETTINGS } from '../../src/lib/types'
 import type { CustomPlan, CustomPlanItem, Session } from '../../src/lib/types'
@@ -162,5 +162,98 @@ describe('MCP programs and body data', () => {
     expect(tools.map((x) => x.name)).toEqual(expect.arrayContaining(['list_programs', 'get_body_metrics']))
     expect(tools.map((x) => x.name)).not.toContain('log_body_entry')
     await expect(tool('log_body_entry', { weight: 80 })).rejects.toThrow('Read & Write')
+  })
+})
+
+describe('MCP weekly check-in', () => {
+  // Monday 5 January to Sunday 11 January 2026.
+  const at = (date: string) => Date.parse(`${date}T12:00:00Z`)
+  const top = { ...kg(40), reps: 12 }
+  const scheduled = (...dates: string[]) =>
+    Object.fromEntries(dates.map((date) => [date, { date, kind: 'Custom', planId: 'p1', planName: 'Push' }]))
+
+  it('puts the week next to the one before it and shows what comes next', async () => {
+    const { tool, push } = await setUp('read')
+    await push({
+      settings: { ...DEFAULT_SETTINGS, timeZone: 'Europe/Budapest', updatedAt: 5, schedule: scheduled('2026-01-05', '2026-01-07', '2026-01-09', '2026-01-12') },
+      customPlans: [plan([item()], at('2025-12-01'))],
+      tracking: ['2025-12-30.weight:82', '2026-01-06.weight:81', '2026-01-08.weight:80.5', '2026-01-08.walk:4'].map((x) => {
+        const [id, value] = x.split(':')
+        return { kind: 'body', id, updatedAt: 5, value: Number(value) }
+      }),
+      sessions: [
+        workout(at('2025-12-30'), 'bench-press', kg(40)),
+        workout(at('2026-01-05'), 'bench-press', kg(40), { effort: 7 }),
+        // 23:30 UTC on Wednesday is Thursday in Budapest.
+        workout(Date.parse('2026-01-07T23:30:00Z'), 'bench-press', top, { effort: 8, notes: 'Good' }),
+      ],
+    })
+    const r = await tool('get_weekly_checkin', { weekOf: '2026-01-10' })
+    expect(r).toMatchObject({
+      weekIsOver: true,
+      week: { from: '2026-01-05', to: '2026-01-11', workouts: 2, sets: 4, averageEffortRpe: 7.5, setsByBodyPart: { chest: 4 }, averageWeightKg: 80.8, walkedKm: 4, walkDaysRecorded: 1 },
+      previousWeek: { from: '2025-12-29', to: '2026-01-04', workouts: 1, averageWeightKg: 82, walkedKm: null },
+      workouts: [{ date: '2026-01-05' }, { date: '2026-01-08', notes: 'Good', exercises: [{ name: 'Bench Press' }] }],
+      program: null,
+      nextWeek: { from: '2026-01-12', to: '2026-01-18', recoverWeek: false, scheduled: [{ date: '2026-01-12', workout: 'Push', planId: 'p1' }] },
+    })
+    expect(r.scheduled).toEqual([
+      { date: '2026-01-05', workout: 'Push', status: 'done' },
+      { date: '2026-01-07', workout: 'Push', status: 'done', doneOn: '2026-01-08' },
+      { date: '2026-01-09', workout: 'Push', status: 'missed' },
+    ])
+  })
+
+  it('names exercises ready for a heavier load, but not before a Recover week', async () => {
+    const { tool, push } = await setUp('read')
+    const settings = { ...DEFAULT_SETTINGS, updatedAt: 5 }
+    const last = workout(at('2026-01-07'), 'bench-press', {}, { exercises: [{ slotId: '1', exerciseId: 'bench-press', sets: [{ band: 0, done: true, ...top }, { band: 0, done: true, ...top }] }] })
+    await push({ settings, customPlans: [plan([item(), item({ exerciseId: 'band-pull-apart' })], at('2025-12-01'))], sessions: [last] })
+    expect((await tool('get_weekly_checkin', { weekOf: '2026-01-07' })).readyForMore).toEqual([
+      {
+        planId: 'p1', plan: 'Push', item: 1, exerciseId: 'bench-press', name: 'Bench Press',
+        lastSets: [{ reps: 12, load: '40 kg' }, { reps: 12, load: '40 kg' }], suggestedLoads: ['42.5 kg', '42.5 kg'],
+      },
+    ])
+    // The eighth week of the cycle starts on 12 January.
+    await push({ settings: { ...settings, updatedAt: 6, programStart: '2025-11-24' } })
+    expect(await tool('get_weekly_checkin', { weekOf: '2026-01-07' })).toMatchObject({ readyForMore: [], nextWeek: { recoverWeek: true } })
+  })
+
+  it('shows the program targets of both weeks', async () => {
+    const { tool, push } = await setUp('read')
+    const value = {
+      name: 'Winter', startDate: '2026-01-07', endDate: '2026-01-18', days: [{ planId: 'p1', planName: 'Push' }, null, { planId: 'p1', planName: 'Push' }],
+      weeks: [{ focus: 'Start', walkKm: 20 }], breaks: [{ from: '2026-01-14', to: '2026-01-15', label: 'Trip' }], startWeightKg: 82, targetWeightKg: 80,
+    }
+    await push({ tracking: [{ kind: 'program', id: 'winter', updatedAt: 5, value }] })
+    expect(await tool('get_weekly_checkin', { weekOf: '2026-01-05' })).toMatchObject({
+      program: { week: 1, weekCount: 2, focus: 'Start', plannedWorkouts: 1, weightTargetKg: 81, walkTargetKm: 20, breaks: [] },
+      nextWeek: { program: { week: 2, plannedWorkouts: 1, weightTargetKg: 80, breaks: ['Trip'] } },
+    })
+    await expect(tool('get_weekly_checkin', { weekOf: 'monday' })).rejects.toThrow('weekOf')
+  })
+
+  it('takes the last finished week, and the current one on a Sunday', async () => {
+    const { tool } = await setUp('read')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const from = async (now: string) => {
+        vi.setSystemTime(at(now))
+        return ((await tool('get_weekly_checkin')).week as Obj).from
+      }
+      expect(await from('2026-01-11')).toBe('2026-01-05')
+      expect(await from('2026-01-12')).toBe('2026-01-05')
+      expect(await from('2026-01-17')).toBe('2026-01-05')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('offers the check-in as a prompt', async () => {
+    const { rpc } = await setUp('read')
+    expect(await rpc('prompts/list')).toMatchObject({ prompts: [{ name: 'weekly_checkin' }] })
+    const { messages } = (await rpc('prompts/get', { name: 'weekly_checkin' })) as { messages: { content: { text: string } }[] }
+    expect(messages[0].content.text).toContain('get_weekly_checkin')
   })
 })
