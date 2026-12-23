@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { REPDB_SLUGS_RU } from './catalog.ru'
+import { REPLACED_CORE_TO_REPDB, canonicalExerciseId } from './exerciseIds'
 import { EXERCISES, exerciseImage, exerciseImages, getExercise } from './exercises'
 import type { Exercise, MuscleGroup } from './exercises'
 import { localizeExercise } from '../lib/i18n'
@@ -373,24 +374,7 @@ function coreToUnified(ex: Exercise, lang: Language): UnifiedExercise {
   }
 }
 
-/** The 8 core guide exercises that have exact 1-to-1 banded equivalents in RepDB. */
-export const REPLACED_CORE_TO_REPDB: Record<number, string> = {
-  3: 'banded-push-up',
-  5: 'band-pull-apart',
-  7: 'banded-overhead-press',
-  16: 'banded-squat',
-  18: 'banded-romanian-deadlift',
-  19: 'banded-glute-bridge',
-  20: 'banded-lateral-walk',
-  22: 'banded-pallof-press',
-}
-
 export const CORE_COUNT = EXERCISES.length - Object.keys(REPLACED_CORE_TO_REPDB).length
-
-export function canonicalExerciseId(id: ExerciseId): ExerciseId {
-  if (typeof id === 'number' && REPLACED_CORE_TO_REPDB[id]) return REPLACED_CORE_TO_REPDB[id]
-  return id
-}
 
 export function getAnyExercise(id: ExerciseId, lang: Language = 'en'): UnifiedExercise {
   const canon = canonicalExerciseId(id)

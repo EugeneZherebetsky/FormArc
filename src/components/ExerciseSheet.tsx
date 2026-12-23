@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { canonicalExerciseId, estimateExerciseKcal, formatSlugL, getAnyExercise, muscleIconUrl, useCatalog } from '../data/catalog'
+import { estimateExerciseKcal, formatSlugL, getAnyExercise, muscleIconUrl, useCatalog } from '../data/catalog'
+import { canonicalExerciseId } from '../data/exerciseIds'
 import { WORKOUTS } from '../data/program'
 import {
   anchorNoteL,

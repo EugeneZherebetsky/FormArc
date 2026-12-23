@@ -1,5 +1,4 @@
-import { canonicalExerciseId } from '../data/catalog'
-import { getExercise } from '../data/exercises'
+import { canonicalExerciseId } from '../data/exerciseIds'
 import { PHASES, WORKOUTS, slotKey, toBlocks } from '../data/program'
 import type { Phase, PhaseId, Slot } from '../data/program'
 import type { CustomPlan, CustomPlanItem, ExerciseId, ExerciseLog, Session, SetLog, Settings, WorkoutId } from './types'
@@ -217,8 +216,4 @@ export function estimateCustomMinutes(
     sec += Math.round(item.sets * (work + item.rest))
   }
   return Math.max(5, Math.round(sec / 60))
-}
-
-export function exerciseName(id: number): string {
-  return getExercise(id).name
 }

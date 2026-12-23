@@ -1,5 +1,5 @@
 // Works out every number in the training report from saved data. Nothing in the report is typed in by hand.
-import { canonicalExerciseId } from '../data/catalog'
+import { canonicalExerciseId } from '../data/exerciseIds'
 import type { MuscleGroup } from '../data/exercises'
 import { breakOn, daysBetween, plannedDates, walkTarget, weeksBetween, weightTarget } from './programs'
 import type { WeekRange } from './programs'
