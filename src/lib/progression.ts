@@ -2,10 +2,8 @@
 // The Android app has the same rules (data/logic/Progression.kt). test/fixtures/training-rules.json covers both.
 import { canonicalExerciseId } from '../data/exerciseIds'
 import { hitTopOfRange, isRecoverWeek, lastLogFor } from './progress'
-import { createCustomSession } from './session'
-import type { ActiveSession } from './session'
 import { convertWeight } from './types'
-import type { BandLevel, CustomPlan, ExerciseId, ExerciseLog, LoadType, Session, SetLog, Settings, WeightUnit } from './types'
+import type { BandLevel, ExerciseId, ExerciseLog, LoadType, Session, SetLog, WeightUnit } from './types'
 
 /** What a set is done with, without its repetitions. */
 export type Load = Pick<SetLog, 'loadType' | 'band' | 'weight' | 'weightUnit'>
@@ -74,7 +72,12 @@ export function progressionFor(sets: SetLog[], last: ExerciseLog | null, repMax:
   return null
 }
 
-type Running = Pick<ActiveSession, 'planId' | 'week' | 'exercises' | 'slots'>
+interface Running {
+  planId?: string
+  week: number
+  exercises: ExerciseLog[]
+  slots: { repMax: number }[]
+}
 
 /** The last normal workout to compare with: the same place in the same plan, as each plan has its own loads. */
 function lastComparable(s: Running, sessions: Session[], index: number): ExerciseLog | null {
@@ -104,29 +107,6 @@ export function takeSuggestedLoad(log: ExerciseLog, to: Load[], repMin: number) 
 
 export function takeLastLoad(log: ExerciseLog, from: SetLog[]) {
   log.sets = log.sets.map((s, i) => ({ ...from[i], done: s.done }))
-}
-
-export interface ProgressHint {
-  exerciseId: ExerciseId
-  planName: string
-  /** Loads of each set. */
-  from: Load[]
-  to: Load[] | null
-}
-
-/** Exercises the next workout of a plan will suggest to make harder. */
-export function progressHints(sessions: Session[], customPlans: CustomPlan[], settings: Settings): ProgressHint[] {
-  const out: ProgressHint[] = []
-  for (const plan of customPlans) {
-    const start = createCustomSession(plan, sessions, settings, 0, 0)
-    plan.items.forEach((item, i) => {
-      const id = canonicalExerciseId(item.exerciseId)
-      const p = sessionProgression(start, sessions, i)
-      if (!p || p.accepted || out.some((h) => h.exerciseId === id)) return
-      out.push({ exerciseId: id, planName: plan.name, from: p.from, to: p.to })
-    })
-  }
-  return out
 }
 
 export interface TrendPoint {

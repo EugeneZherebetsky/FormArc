@@ -1,7 +1,8 @@
 import { canonicalExerciseId } from '../src/data/exerciseIds'
 import { withCarriedLoads } from '../src/lib/progress'
 import { BODY_METRICS } from '../src/lib/tracking'
-import type { CustomPlan, CustomPlanItem, ExerciseId, Session } from '../src/lib/types'
+import type { CustomPlan, CustomPlanItem, ExerciseId, Session, Settings } from '../src/lib/types'
+import { CHECKIN_PROMPT, describeCheckin } from './mcpCheckin'
 import { describeBody, describePrograms, loadPrograms, logBodyEntry } from './mcpTracking'
 
 export interface McpContext {
@@ -106,6 +107,8 @@ const CORE_EXERCISES_META: { id: number; name: string; bodyPart: string; equipme
   { id: 24, name: 'Banded Dead Bug', bodyPart: 'core', equipment: 'resistance_band' },
 ]
 
+const CHECKIN_DESCRIPTION = 'Review the last training week and suggest changes for the next one.'
+
 const TOOLS: ToolDef[] = [
   {
     name: 'get_training_summary',
@@ -185,6 +188,17 @@ const TOOLS: ToolDef[] = [
       properties: {
         from: { type: 'string', description: 'Optional start date inclusive (yyyy-mm-dd). Defaults to 90 days up to the end date.' },
         to: { type: 'string', description: 'Optional end date inclusive (yyyy-mm-dd). Defaults to today.' },
+      },
+    },
+  },
+  {
+    name: 'get_weekly_checkin',
+    description:
+      'Everything for a weekly check-in in one call: one Monday-to-Sunday week next to the week before it (workouts, sets, effort, average weight, walking), which scheduled workouts were done or missed, program targets, exercises ready for a heavier load as of today (none when the following week is over), and the following week’s schedule.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        weekOf: { type: 'string', description: 'Any date (yyyy-mm-dd) of the week to look at. Default: the last week that has ended, or this week on a Sunday.' },
       },
     },
   },
@@ -321,7 +335,7 @@ function toUtcDateStr(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10)
 }
 
-function formatSetLoad(s: SetLogLike): string {
+function formatSetLoad(s: Omit<SetLogLike, 'reps'>): string {
   if (s.loadType === 'bodyweight') return 'Bodyweight'
   if (typeof s.weight === 'number' && Number.isFinite(s.weight) && s.weight > 0) {
     return `${s.weight} ${s.weightUnit ?? 'kg'}`
@@ -348,6 +362,35 @@ async function savedTimeZone(db: D1Database, userId: string): Promise<string> {
   return resolveTimeZone(undefined, row ? (JSON.parse(row.value_json) as { timeZone?: string }).timeZone : undefined)
 }
 
+function toPlan(p: PlanRow): CustomPlan {
+  return {
+    id: p.id,
+    name: p.name,
+    ...(p.notes ? { notes: p.notes } : {}),
+    items: JSON.parse(p.items_json) as CustomPlanItem[],
+    createdAt: p.created_at,
+    updatedAt: p.updated_at,
+  }
+}
+
+function toSession(r: SessionRow): Session {
+  return {
+    id: r.id,
+    workout: r.workout as Session['workout'],
+    ...(r.plan_id ? { planId: r.plan_id } : {}),
+    ...(r.plan_name ? { planName: r.plan_name } : {}),
+    startedAt: r.started_at,
+    endedAt: r.ended_at,
+    durationSec: r.duration_sec,
+    week: r.week,
+    warmupDone: Boolean(r.warmup_done),
+    cooldownDone: Boolean(r.cooldown_done),
+    exercises: JSON.parse(r.exercises_json) as Session['exercises'],
+    ...(r.effort ? { effort: r.effort } : {}),
+    ...(r.notes ? { notes: r.notes } : {}),
+  }
+}
+
 /** Plans with the loads their next workout starts with. The stored plan keeps the loads it was saved with. */
 async function withCurrentLoads(db: D1Database, userId: string, rows: PlanRow[]): Promise<CustomPlan[]> {
   if (rows.length === 0) return []
@@ -355,22 +398,8 @@ async function withCurrentLoads(db: D1Database, userId: string, rows: PlanRow[])
     .prepare('SELECT * FROM sessions WHERE user_id = ?1 AND plan_id IS NOT NULL AND ended_at >= ?2 ORDER BY started_at ASC')
     .bind(userId, Math.min(...rows.map((p) => p.updated_at)))
     .all<SessionRow>()
-  const sessions = (res.results ?? []).map(
-    (r) => ({ planId: r.plan_id, endedAt: r.ended_at, week: r.week, exercises: JSON.parse(r.exercises_json) }) as Session,
-  )
-  return rows.map((p) =>
-    withCarriedLoads(
-      {
-        id: p.id,
-        name: p.name,
-        ...(p.notes ? { notes: p.notes } : {}),
-        items: JSON.parse(p.items_json) as CustomPlanItem[],
-        createdAt: p.created_at,
-        updatedAt: p.updated_at,
-      },
-      sessions,
-    ),
-  )
+  const sessions = (res.results ?? []).map(toSession)
+  return rows.map((p) => withCarriedLoads(toPlan(p), sessions))
 }
 
 let cachedCatalog: RepDbRecord[] | null = null
@@ -587,6 +616,38 @@ async function runTool(ctx: McpContext, name: string, args: Record<string, unkno
 
   if (name === 'log_body_entry') {
     return logBodyEntry(db, userId, formatCalendarDate(Date.now(), await savedTimeZone(db, userId)), args)
+  }
+
+  if (name === 'get_weekly_checkin') {
+    if (args.weekOf !== undefined && !isCalendarDate(args.weekOf)) throw new Error('weekOf must be a valid yyyy-mm-dd calendar date.')
+    const [settingsRow, { programs, body }, sessionsRes, plansRes, repdb] = await Promise.all([
+      db.prepare('SELECT value_json FROM app_settings WHERE key = ?1').bind(`settings:${userId}`).first<SettingsRow>(),
+      loadPrograms(db, userId),
+      db.prepare('SELECT * FROM sessions WHERE user_id = ?1 ORDER BY started_at ASC').bind(userId).all<SessionRow>(),
+      db.prepare('SELECT * FROM custom_plans WHERE user_id = ?1 ORDER BY created_at ASC').bind(userId).all<PlanRow>(),
+      getCatalog(ctx.assets, ctx.requestUrl),
+    ])
+    const settings = settingsRow ? (JSON.parse(settingsRow.value_json) as Partial<Settings>) : {}
+    const timeZone = resolveTimeZone(undefined, settings.timeZone)
+    const library = new Map<ExerciseId, { name: string; bodyPart: string | null; bodyweight?: boolean }>([
+      ...CORE_EXERCISES_META.map((c) => [c.id, c] as const),
+      ...repdb.map((e) => [e.id, { name: e.name_en, bodyPart: e.body_part ?? null, bodyweight: (e.equipment ?? 'bodyweight') === 'bodyweight' }] as const),
+    ])
+    return describeCheckin({
+      today: formatCalendarDate(Date.now(), timeZone),
+      weekOf: args.weekOf ?? null,
+      sessions: (sessionsRes.results ?? []).map((r) => ({ ...toSession(r), date: formatCalendarDate(r.started_at, timeZone) })),
+      plans: (plansRes.results ?? []).map(toPlan),
+      programs,
+      body,
+      schedule: Object.values(settings.schedule ?? {}).filter((x) => isCalendarDate(x.date)),
+      cycleStart: settings.programStart ?? null,
+      weightUnit: settings.weightUnit ?? 'kg',
+      isBodyweight: (id) => library.get(canonicalExerciseId(id))?.bodyweight ?? false,
+      nameOf: (id) => library.get(canonicalExerciseId(id))?.name ?? String(id),
+      bodyPartOf: (id) => library.get(canonicalExerciseId(id))?.bodyPart ?? null,
+      formatLoad: formatSetLoad,
+    })
   }
 
   if (name === 'search_exercises') {
@@ -836,8 +897,8 @@ async function handleRpc(ctx: McpContext, msg: JsonRpcRequest): Promise<Record<s
       id,
       result: {
         protocolVersion: '2025-03-26',
-        capabilities: { tools: {} },
-        serverInfo: { name: 'formarc', version: '1.1.0' },
+        capabilities: { tools: {}, prompts: {} },
+        serverInfo: { name: 'formarc', version: '1.2.0' },
       },
     }
   }
@@ -853,6 +914,21 @@ async function handleRpc(ctx: McpContext, msg: JsonRpcRequest): Promise<Record<s
       inputSchema: t.inputSchema,
     }))
     return { jsonrpc: '2.0', id, result: { tools: visible } }
+  }
+
+  if (method === 'prompts/list') {
+    return { jsonrpc: '2.0', id, result: { prompts: [{ name: 'weekly_checkin', title: 'Weekly check-in', description: CHECKIN_DESCRIPTION }] } }
+  }
+
+  if (method === 'prompts/get') {
+    if (msg.params?.name !== 'weekly_checkin') {
+      return { jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown prompt: ${String(msg.params?.name)}` } }
+    }
+    return {
+      jsonrpc: '2.0',
+      id,
+      result: { description: CHECKIN_DESCRIPTION, messages: [{ role: 'user', content: { type: 'text', text: CHECKIN_PROMPT } }] },
+    }
   }
 
   if (method === 'tools/call') {
