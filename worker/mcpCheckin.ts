@@ -69,12 +69,16 @@ function matchSchedule(planned: ScheduledWorkout[], sessions: CheckinSource['ses
   }))
 }
 
-/** Exercises whose every set reached the top of the range, as the app suggests them before a workout. */
+/**
+ * Exercises whose every set reached the top of the range, as the app suggests them before a workout.
+ * They count from today, with the latest workouts and plans, so a week whose next week is over has none.
+ */
 function readyForMore(src: CheckinSource, next: { from: string; to: string }) {
   return src.plans.flatMap((plan) => {
     // Recover weeks can start on any weekday, so look at the days this plan is scheduled for.
-    const scheduled = src.schedule.filter((x) => x.planId === plan.id && next.from <= x.date && x.date <= next.to).map((x) => x.date)
-    const normalDay = (scheduled.length ? scheduled : daysBetween(next.from, next.to)).find((d) => !inRecover(src, d))
+    const daysLeft = daysBetween(next.from, next.to).filter((d) => d >= src.today)
+    const scheduled = daysLeft.filter((d) => src.schedule.some((x) => x.planId === plan.id && x.date === d))
+    const normalDay = (scheduled.length ? scheduled : daysLeft).find((d) => !inRecover(src, d))
     if (!normalDay) return []
     const running = {
       planId: plan.id,

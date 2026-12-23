@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createCustomSession } from '../../src/lib/session'
 import { DEFAULT_SETTINGS } from '../../src/lib/types'
 import type { CustomPlan, CustomPlanItem, Session } from '../../src/lib/types'
@@ -168,6 +168,12 @@ describe('MCP programs and body data', () => {
 describe('MCP weekly check-in', () => {
   // Monday 5 January to Sunday 11 January 2026.
   const at = (date: string) => Date.parse(`${date}T12:00:00Z`)
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: at('2026-01-12') })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
   const top = { ...kg(40), reps: 12 }
   const scheduled = (...dates: string[]) =>
     Object.fromEntries(dates.map((date) => [date, { date, kind: 'Custom', planId: 'p1', planName: 'Push' }]))
@@ -238,6 +244,21 @@ describe('MCP weekly check-in', () => {
     expect((await checkin(7, '2026-01-13', '2026-01-16')).readyForMore).toHaveLength(1)
   })
 
+  it('suggests a heavier load from the latest workouts, and none for a week long ago', async () => {
+    const { tool, push } = await setUp('read')
+    const both = (set: Obj) => ({ exercises: [{ slotId: '1', exerciseId: 'bench-press', sets: [{ band: 0, done: true, ...set }, { band: 0, done: true, ...set }] }] })
+    await push({ customPlans: [plan([item()], at('2025-12-01'))], sessions: [workout(at('2026-01-07'), 'bench-press', {}, both(top))] })
+    const ready = async (now: string) => {
+      vi.setSystemTime(at(now))
+      return (await tool('get_weekly_checkin', { weekOf: '2026-01-07' })).readyForMore
+    }
+    expect(await ready('2026-01-13')).toHaveLength(1)
+    expect(await ready('2026-01-20')).toEqual([])
+    // Lifted heavier on Monday already, so the suggestion of the week before is out of date.
+    await push({ sessions: [workout(at('2026-01-12'), 'bench-press', {}, both({ ...kg(42.5), reps: 9 }))] })
+    expect(await ready('2026-01-13')).toEqual([])
+  })
+
   it('uses earlier loads for a plan that was saved later without any', async () => {
     const { tool, push } = await setUp('read')
     const sets = [{ band: 0, done: true, ...top }, { band: 0, done: true, ...top }]
@@ -265,18 +286,13 @@ describe('MCP weekly check-in', () => {
 
   it('takes the last finished week, and the current one on a Sunday', async () => {
     const { tool } = await setUp('read')
-    vi.useFakeTimers({ toFake: ['Date'] })
-    try {
-      const from = async (now: string) => {
-        vi.setSystemTime(at(now))
-        return ((await tool('get_weekly_checkin')).week as Obj).from
-      }
-      expect(await from('2026-01-11')).toBe('2026-01-05')
-      expect(await from('2026-01-12')).toBe('2026-01-05')
-      expect(await from('2026-01-17')).toBe('2026-01-05')
-    } finally {
-      vi.useRealTimers()
+    const from = async (now: string) => {
+      vi.setSystemTime(at(now))
+      return ((await tool('get_weekly_checkin')).week as Obj).from
     }
+    expect(await from('2026-01-11')).toBe('2026-01-05')
+    expect(await from('2026-01-12')).toBe('2026-01-05')
+    expect(await from('2026-01-17')).toBe('2026-01-05')
   })
 
   it('offers the check-in as a prompt', async () => {

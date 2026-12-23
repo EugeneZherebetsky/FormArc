@@ -194,7 +194,7 @@ const TOOLS: ToolDef[] = [
   {
     name: 'get_weekly_checkin',
     description:
-      'Everything for a weekly check-in in one call: one Monday-to-Sunday week next to the week before it (workouts, sets, effort, average weight, walking), which scheduled workouts were done or missed, program targets, exercises ready for a heavier load, and next week’s schedule.',
+      'Everything for a weekly check-in in one call: one Monday-to-Sunday week next to the week before it (workouts, sets, effort, average weight, walking), which scheduled workouts were done or missed, program targets, exercises ready for a heavier load as of today (none when the following week is over), and the following week’s schedule.',
     inputSchema: {
       type: 'object',
       properties: {
