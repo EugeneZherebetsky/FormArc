@@ -16,7 +16,8 @@ function browser() {
     open: async (name: string) => {
       const store = stores.get(name) ?? stores.set(name, new Map()).get(name)!
       return {
-        match: async (r: string | Req) => store.get(urlOf(r))?.clone(),
+        match: async (r: string | Req, opts?: { ignoreSearch?: boolean }) =>
+          (opts?.ignoreSearch ? [...store].find(([key]) => key.split('?')[0] === urlOf(r).split('?')[0])?.[1] : store.get(urlOf(r)))?.clone(),
         put: async (r: string | Req, res: Response) => void store.set(urlOf(r), res),
         keys: async () => [...store.keys()].map((url) => ({ url })),
         delete: async (r: string | Req) => store.delete(urlOf(r)),
@@ -27,7 +28,7 @@ function browser() {
   }
   const server = new Map<string, { type: string; body: string }>()
   const requested: string[] = []
-  const net = { online: true }
+  const net = { online: true, tabs: 1 }
   const fetch = async (r: string | Req) => {
     const url = new URL(urlOf(r), ORIGIN)
     requested.push(url.pathname)
@@ -38,7 +39,7 @@ function browser() {
   }
   const start = (precache: Entry[]) => {
     const handlers: Record<string, (e: object) => void> = {}
-    const self = { location: { origin: ORIGIN }, clients: { claim: async () => {} }, addEventListener: (n: string, fn: (e: object) => void) => (handlers[n] = fn) }
+    const self = { location: { origin: ORIGIN }, clients: { claim: async () => {}, matchAll: async () => Array(net.tabs) }, addEventListener: (n: string, fn: (e: object) => void) => (handlers[n] = fn) }
     new Function('self', 'caches', 'fetch', source.replace('= __PRECACHE__', () => `= ${JSON.stringify(precache)}`))(self, caches, fetch)
     const life = async (name: string) => {
       const work: Promise<unknown>[] = []
@@ -107,6 +108,21 @@ describe('service worker', () => {
     await next.activate()
     expect((await next.open('/', navigate))?.body).toContain('a2.js')
     expect([...b.stores.get('formarc-app-v1')!.keys()].sort()).toEqual([`${ORIGIN}/?v=2`, `${ORIGIN}/assets/a2.js?v=2`, `${ORIGIN}/data.json?v=1`])
+  })
+
+  it('keeps the old scripts while another tab still runs them', async () => {
+    await b.start(V1).install()
+    publish('/assets/a2.js', 'two')
+    b.server.delete('/assets/a1.js')
+    const next = b.start(V2)
+    await next.install()
+    b.net.tabs = 2
+    await next.activate()
+    expect((await next.open('/assets/a1.js'))?.body).toBe('one')
+    expect((await next.open('/', navigate))?.body).toContain('a2.js')
+    b.net.tabs = 1
+    await next.activate()
+    expect([...b.stores.get('formarc-app-v1')!.keys()]).not.toContain(`${ORIGIN}/assets/a1.js?v=1`)
   })
 
   it('does not install a version that is only partly published', async () => {

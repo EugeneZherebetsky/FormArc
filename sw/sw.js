@@ -46,7 +46,12 @@ self.addEventListener('activate', (event) => {
     (async () => {
       const cache = await caches.open(APP_CACHE)
       const current = new Set(KEYS.values())
-      for (const req of await cache.keys()) if (!current.has(req.url)) await cache.delete(req)
+      // Another tab still runs the old version and may need its scripts. The next version cleans them up.
+      const otherTabs = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).length > 1
+      for (const req of await cache.keys()) {
+        const inUse = otherTabs && new URL(req.url).pathname.startsWith('/assets/')
+        if (!current.has(req.url) && !inUse) await cache.delete(req)
+      }
       for (const name of await caches.keys()) {
         if (name.startsWith('formarc-') && name !== APP_CACHE && name !== MEDIA_CACHE) await caches.delete(name)
       }
@@ -67,6 +72,12 @@ async function fromApp(request, path) {
 // Shown offline instead of the browser's broken-picture icon.
 const NO_PICTURE =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" fill="#8a94a6" opacity=".14"/><path d="M34 40h28v20H34zM36 57l9-9 6 6 4-4 6 7" fill="none" stroke="#8a94a6" stroke-width="2.5" stroke-linejoin="round"/></svg>'
+
+/** A script of the version before this one, for a tab that was open during the update. */
+async function fromOldVersion(request) {
+  const cache = await caches.open(APP_CACHE)
+  return (await cache.match(request.url, { ignoreSearch: true })) ?? fetch(request)
+}
 
 async function fromMedia(event) {
   const { request } = event
@@ -94,6 +105,7 @@ self.addEventListener('fetch', (event) => {
   const { pathname } = url
   if (pathname === '/mcp' || pathname.startsWith('/api/')) return
   if (KEYS.has(pathname)) return event.respondWith(fromApp(request, pathname))
+  if (pathname.startsWith('/assets/')) return event.respondWith(fromOldVersion(request))
   if (pathname.endsWith('.webp')) return event.respondWith(fromMedia(event))
   // Every other address of the app is the same start page. Files such as /robots.txt are not.
   if (request.mode === 'navigate' && !pathname.includes('.')) event.respondWith(fromApp(request, '/'))

@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react'
 
 const CHECK_EVERY_MS = 60 * 60_000
+const TAKE_OVER_MS = 2000
 
 let registration: ServiceWorkerRegistration | null = null
 let waiting: ServiceWorker | null = null
@@ -53,6 +54,8 @@ export function reloadApp() {
   }
   navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), { once: true })
   next.postMessage('skip-waiting')
+  // With a second tab open, Chrome sometimes leaves the new version waiting until a page loads.
+  window.setTimeout(() => window.location.reload(), TAKE_OVER_MS)
 }
 
 export function useUpdateReady(): boolean {
