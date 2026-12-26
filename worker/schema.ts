@@ -65,6 +65,14 @@ export async function ensureSchema(db: D1Database): Promise<void> {
         PRIMARY KEY (user_id, kind, id)
       )`,
     ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS mobile_codes (
+        code_hash TEXT PRIMARY KEY,
+        challenge TEXT NOT NULL,
+        profile_json TEXT NOT NULL,
+        expires_at INTEGER NOT NULL
+      )`,
+    ),
   ])
   // Add columns if migrating an existing D1 database in place.
   for (const sql of [

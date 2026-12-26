@@ -2,6 +2,7 @@
 import { hashPassword, pkceChallenge, randomHex, safeEqual, sha256Hex, toBase64Url } from './crypto'
 import { json, readCookie, redirectWithCookies } from './http'
 import type { GoogleProfile } from './googleIdToken'
+import { appRedirect, createMobileCode, isChallenge } from './mobileCodes'
 import type { ApiContext, Env, PublicUser, UserRow } from './types'
 
 export const COOKIE_NAME = 'bandfit_session'
@@ -227,6 +228,9 @@ export async function handleAuthRoutes(ctx: ApiContext): Promise<Response | null
       return json({ error: 'Google sign-in is not configured on this server.' }, 503)
     }
     if (await ipRateLimited(request, env, 'google')) return tooManyAttempts(60)
+    // The iPhone app opens this page in a sign-in window and gets a one-time code back (see mobileCodes.ts).
+    const appChallenge = url.searchParams.get('app_challenge')
+    if (appChallenge !== null && !isChallenge(appChallenge)) return json({ error: 'Invalid app_challenge.' }, 400)
     const state = randomHex(24)
     const verifierBytes = new Uint8Array(32)
     crypto.getRandomValues(verifierBytes)
@@ -245,28 +249,27 @@ export async function handleAuthRoutes(ctx: ApiContext): Promise<Response | null
     authUrl.searchParams.set('prompt', 'select_account')
 
     return redirectWithCookies(authUrl.toString(), [
-      oauthStateCookie(request, `${state}.${codeVerifier}`, 600),
+      oauthStateCookie(request, [state, codeVerifier, ...(appChallenge ? [appChallenge] : [])].join('.'), 600),
     ])
   }
 
   if (path === '/api/auth/google/callback' && method === 'GET') {
     const clearOAuth = oauthStateCookie(request, '', 0)
+    const [savedState = '', codeVerifier = '', appChallenge = ''] = (readCookie(request, OAUTH_COOKIE_NAME) ?? '').split('.')
+    const fail = (reason: string) =>
+      redirectWithCookies(appChallenge ? appRedirect({ error: reason }) : `/?auth_error=${reason}`, [clearOAuth])
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
-      return redirectWithCookies('/?auth_error=google_not_configured', [clearOAuth])
+      return fail('google_not_configured')
     }
     const errParam = url.searchParams.get('error')
     if (errParam) {
-      return redirectWithCookies(`/?auth_error=${encodeURIComponent(errParam === 'access_denied' ? 'google_cancelled' : 'google_failed')}`, [clearOAuth])
+      return fail(errParam === 'access_denied' ? 'google_cancelled' : 'google_failed')
     }
     const code = url.searchParams.get('code') ?? ''
     const state = url.searchParams.get('state') ?? ''
-    const rawCookie = readCookie(request, OAUTH_COOKIE_NAME) ?? ''
-    const dotIdx = rawCookie.indexOf('.')
-    const savedState = dotIdx > 0 ? rawCookie.slice(0, dotIdx) : ''
-    const codeVerifier = dotIdx > 0 ? rawCookie.slice(dotIdx + 1) : ''
 
     if (!code || !state || !savedState || !codeVerifier || !safeEqual(state, savedState)) {
-      return redirectWithCookies('/?auth_error=google_state_invalid', [clearOAuth])
+      return fail('google_state_invalid')
     }
 
     const redirectUri = `${url.origin}/api/auth/google/callback`
@@ -283,22 +286,26 @@ export async function handleAuthRoutes(ctx: ApiContext): Promise<Response | null
       }),
     })
     if (!tokenRes.ok) {
-      return redirectWithCookies('/?auth_error=google_token_failed', [clearOAuth])
+      return fail('google_token_failed')
     }
     const tokenBody = (await tokenRes.json().catch(() => null)) as { access_token?: string } | null
     if (!tokenBody?.access_token) {
-      return redirectWithCookies('/?auth_error=google_token_failed', [clearOAuth])
+      return fail('google_token_failed')
     }
 
     const profileRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
       headers: { authorization: `Bearer ${tokenBody.access_token}` },
     })
     if (!profileRes.ok) {
-      return redirectWithCookies('/?auth_error=google_profile_failed', [clearOAuth])
+      return fail('google_profile_failed')
     }
     const profile = (await profileRes.json().catch(() => null)) as GoogleProfile | null
     if (!profile?.sub) {
-      return redirectWithCookies('/?auth_error=google_profile_failed', [clearOAuth])
+      return fail('google_profile_failed')
+    }
+
+    if (appChallenge) {
+      return redirectWithCookies(appRedirect({ code: await createMobileCode(db, profile, appChallenge, now) }), [clearOAuth])
     }
 
     const { sub: googleSub, email: verifiedEmail } = googleIdentity(profile)
