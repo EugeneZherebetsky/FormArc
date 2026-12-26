@@ -15,7 +15,7 @@ import {
 import { GoogleKeysUnavailable, verifyGoogleIdToken } from './googleIdToken'
 import type { GoogleProfile } from './googleIdToken'
 import { json } from './http'
-import { deleteMobileCode, readMobileCode } from './mobileCodes'
+import { takeMobileCode } from './mobileCodes'
 import type { ApiContext, UserRow } from './types'
 
 async function signedIn(ctx: ApiContext, user: UserRow, created = false): Promise<Response> {
@@ -107,11 +107,11 @@ export async function handleMobileAuthRoutes(ctx: ApiContext): Promise<Response 
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
     const code = typeof body?.code === 'string' ? body.code : ''
     const verifier = typeof body?.verifier === 'string' ? body.verifier : ''
-    const profile = await readMobileCode(db, code, verifier, now)
-    if (!profile) return json({ error: 'Google sign-in failed. Please try again.', code: 'code_invalid' }, 401)
-    const res = await signInWithGoogle(ctx, profile, body?.createAccount === true)
-    // Kept after "account_not_found", so that the app can ask and send it again with createAccount.
-    if (res.ok) await deleteMobileCode(db, code)
+    const taken = await takeMobileCode(db, code, verifier, now)
+    if (!taken) return json({ error: 'Google sign-in failed. Please try again.', code: 'code_invalid' }, 401)
+    const res = await signInWithGoogle(ctx, taken.profile, body?.createAccount === true)
+    // After "account_not_found" the app asks, and sends the same code again with createAccount.
+    if (res.status === 404) await taken.giveBack()
     return res
   }
 

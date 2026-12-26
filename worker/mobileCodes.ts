@@ -1,7 +1,7 @@
 // One-time codes that hand a finished Google sign-in from the browser window to the iPhone app.
 // The app sends a challenge when it opens the window and proves it with the verifier when it trades in the
 // code, so another app that catches the formarc:// link can't use it.
-import { pkceChallenge, randomHex, safeEqual, sha256Hex } from './crypto'
+import { pkceChallenge, randomHex, sha256Hex } from './crypto'
 import type { GoogleProfile } from './googleIdToken'
 
 const CODE_TTL_MS = 5 * 60 * 1000
@@ -28,17 +28,37 @@ export async function createMobileCode(db: D1Database, profile: GoogleProfile, c
   return code
 }
 
-/** The Google profile behind a code, or null when the code is unknown, used, expired or not this app's. */
-export async function readMobileCode(db: D1Database, code: string, verifier: string, now: number): Promise<GoogleProfile | null> {
-  if (!code || !verifier) return null
-  const row = await db
-    .prepare('SELECT challenge, profile_json FROM mobile_codes WHERE code_hash = ?1 AND expires_at > ?2')
-    .bind(await sha256Hex(code), now)
-    .first<{ challenge: string; profile_json: string }>()
-  if (!row || !safeEqual(await pkceChallenge(verifier), row.challenge)) return null
-  return JSON.parse(row.profile_json) as GoogleProfile
+interface CodeRow {
+  code_hash: string
+  challenge: string
+  profile_json: string
+  expires_at: number
 }
 
-export async function deleteMobileCode(db: D1Database, code: string): Promise<void> {
-  await db.prepare('DELETE FROM mobile_codes WHERE code_hash = ?1').bind(await sha256Hex(code)).run()
+/**
+ * Takes a code out of use and returns its Google profile, or null when the code is unknown, used, expired or
+ * not this app's. `giveBack` makes the code valid again, for a question that has to be answered first.
+ */
+export async function takeMobileCode(
+  db: D1Database,
+  code: string,
+  verifier: string,
+  now: number,
+): Promise<{ profile: GoogleProfile; giveBack: () => Promise<void> } | null> {
+  if (!code || !verifier) return null
+  // One statement checks and deletes, so that of two requests at the same time only one gets the code.
+  const row = await db
+    .prepare('DELETE FROM mobile_codes WHERE code_hash = ?1 AND challenge = ?2 AND expires_at > ?3 RETURNING *')
+    .bind(await sha256Hex(code), await pkceChallenge(verifier), now)
+    .first<CodeRow>()
+  if (!row) return null
+  return {
+    profile: JSON.parse(row.profile_json) as GoogleProfile,
+    giveBack: async () => {
+      await db
+        .prepare('INSERT INTO mobile_codes (code_hash, challenge, profile_json, expires_at) VALUES (?1, ?2, ?3, ?4)')
+        .bind(row.code_hash, row.challenge, row.profile_json, row.expires_at)
+        .run()
+    },
+  }
 }

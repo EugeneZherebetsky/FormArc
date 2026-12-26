@@ -56,6 +56,13 @@ describe('Google sign-in from the iPhone app', () => {
     expect((await exchange(e, { code: await code(e), verifier: VERIFIER })).status).toBe(200)
   })
 
+  it('gives one session when the same code arrives twice at once', async () => {
+    const e = env()
+    const body = { code: await code(e), verifier: VERIFIER, createAccount: true }
+    const statuses = (await Promise.all([exchange(e, body), exchange(e, body)])).map((r) => r.status)
+    expect(statuses.sort()).toEqual([201, 401])
+  })
+
   it('links Google to the signed-in password account', async () => {
     const e = env()
     await call(e, '/api/auth/register', { method: 'POST', body: { username: 'alice', password: 'correct horse battery' } })
