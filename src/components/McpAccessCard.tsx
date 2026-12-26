@@ -13,7 +13,9 @@ export function McpAccessCard({ onToast }: { onToast: (msg: string) => void }) {
   const [creating, setCreating] = useState(false)
   const [createdToken, setCreatedToken] = useState<string | null>(null)
 
-  const mcpUrl = `${window.location.origin}/mcp`
+  // The iPhone app opens these screens from the phone, so its own address is not the server's.
+  const origin = window.location.protocol.startsWith('http') ? window.location.origin : 'https://fit.ezherebetskii.com'
+  const mcpUrl = `${origin}/mcp`
 
   useEffect(() => {
     let cancelled = false
