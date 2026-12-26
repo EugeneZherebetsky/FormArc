@@ -1478,23 +1478,59 @@ textarea.input {
   flex: none;
 }
 
-.muscle-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px 4px 6px;
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  background: var(--bg-deep);
-  color: var(--ink-2);
-  border: 1px solid var(--line-soft);
+.muscle-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
 }
 
-.muscle-chip.muscle-primary {
-  background: var(--accent-soft);
-  color: var(--accent);
-  border-color: transparent;
+.muscle-tiles[data-primary='true'] {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+
+.muscle-tile {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+/* The pictures are drawn for a light background, also in the dark theme. */
+.muscle-tile img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  padding: 6px;
+  background: #fff;
+}
+
+.muscle-tiles[data-primary='true'] img {
+  aspect-ratio: 5 / 4;
+}
+
+.muscle-tile span {
+  margin: auto 0;
+  padding: 7px 8px 8px;
+  font-size: 0.74rem;
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: center;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.muscle-tiles[data-primary='true'] .muscle-tile {
+  border-color: var(--accent);
+}
+
+.muscle-tiles[data-primary='true'] span {
+  font-size: 0.86rem;
+  font-weight: 750;
+  color: var(--ink);
 }
 
 .kv {
