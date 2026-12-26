@@ -355,8 +355,29 @@ function repdbToUnified(c: RepDbExercise, lang: Language): UnifiedExercise {
   }
 }
 
+/** Main and helping muscles of the core exercises, with the slugs of exercises.json. They follow each exercise's `focus`. */
+const CORE_MUSCLES: Record<number, [main: string[], helping: string[]]> = {
+  1: [['pectoralis_major'], ['anterior_deltoid', 'triceps_brachii']],
+  2: [['pectoralis_major'], ['anterior_deltoid']],
+  4: [['latissimus_dorsi', 'rhomboids'], ['posterior_deltoid', 'biceps_brachii']],
+  6: [['latissimus_dorsi', 'rhomboids'], ['posterior_deltoid', 'biceps_brachii']],
+  8: [['lateral_deltoid'], []],
+  9: [['posterior_deltoid'], ['trapezius', 'rhomboids', 'infraspinatus_teres_minor']],
+  10: [['biceps_brachii'], ['brachialis']],
+  11: [['brachialis', 'brachioradialis'], ['biceps_brachii']],
+  12: [['biceps_brachii'], ['brachialis']],
+  13: [['triceps_brachii'], []],
+  14: [['triceps_brachii'], []],
+  15: [['triceps_brachii'], []],
+  17: [['quadriceps', 'gluteus_maximus'], ['hamstrings']],
+  21: [['gastrocnemius'], ['soleus']],
+  23: [['obliques'], ['rectus_abdominis', 'anterior_deltoid']],
+  24: [['transverse_abdominis', 'rectus_abdominis'], ['hip_flexors']],
+}
+
 function coreToUnified(ex: Exercise, lang: Language): UnifiedExercise {
   const loc = localizeExercise(ex, lang)
+  const [mainMuscles, helpingMuscles] = CORE_MUSCLES[ex.id] ?? [[], []]
   return {
     id: loc.id,
     isCore: true,
@@ -366,8 +387,8 @@ function coreToUnified(ex: Exercise, lang: Language): UnifiedExercise {
     category: 'strength',
     equipmentSlug: 'resistance_band',
     equipmentIcon: equipmentIconUrl('resistance_band'),
-    primaryMuscles: [],
-    secondaryMuscles: [],
+    primaryMuscles: mainMuscles,
+    secondaryMuscles: helpingMuscles,
     setup: loc.setup,
     focus: loc.focus,
     instructions: loc.instructions.split(/(?<=\.)\s+(?=[A-ZА-ЯЁ])/).filter(Boolean),

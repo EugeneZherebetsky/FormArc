@@ -49,6 +49,19 @@ export function ExerciseSheet({ id, onClose }: { id: ExerciseId; onClose: () => 
     <Sheet title={ex.name} eyebrow={eyebrow} onClose={onClose} id="exercise-sheet">
       <ExerciseFigure key={String(canonId)} name={ex.name} images={ex.images} motionUrl={ex.motionUrl} />
 
+      {ex.primaryMuscles.length > 0 && (
+        <section className="stack" style={{ gap: 10 }} id="exercise-muscles">
+          <h3>{t('Muscles you train', 'Какие мышцы работают')}</h3>
+          <MuscleTiles slugs={ex.primaryMuscles} primary />
+          {ex.secondaryMuscles.length > 0 && (
+            <>
+              <span className="small muted">{t('Also working', 'Помогают')}</span>
+              <MuscleTiles slugs={ex.secondaryMuscles} />
+            </>
+          )}
+        </section>
+      )}
+
       <div className="row wrap">
         <span className="tag tag-band">
           {ex.equipmentIcon ? <img src={ex.equipmentIcon} alt="" className="meta-icon" /> : <Icon name="band" />}
@@ -89,32 +102,6 @@ export function ExerciseSheet({ id, onClose }: { id: ExerciseId; onClose: () => 
           </>
         )}
       </dl>
-
-      {ex.primaryMuscles.length > 0 && (
-        <section className="stack" style={{ gap: 8 }}>
-          <h3>{t('Target & secondary muscles', 'Целевые и вспомогательные мышцы')}</h3>
-          <div className="row wrap" style={{ gap: 6 }}>
-            {ex.primaryMuscles.map((m) => {
-              const icon = muscleIconUrl(m)
-              return (
-                <span className="muscle-chip muscle-primary" key={`p-${m}`}>
-                  {icon && <img src={icon} alt="" className="meta-icon" loading="lazy" />}
-                  {formatSlugL(m, lang)}
-                </span>
-              )
-            })}
-            {ex.secondaryMuscles.map((m) => {
-              const icon = muscleIconUrl(m)
-              return (
-                <span className="muscle-chip" key={`s-${m}`}>
-                  {icon && <img src={icon} alt="" className="meta-icon" loading="lazy" />}
-                  {formatSlugL(m, lang)}
-                </span>
-              )
-            })}
-          </div>
-        </section>
-      )}
 
       {ex.instructions.length > 0 && (
         <section className="stack">
@@ -226,6 +213,24 @@ export function ExerciseSheet({ id, onClose }: { id: ExerciseId; onClose: () => 
         )}
       </section>
     </Sheet>
+  )
+}
+
+/** Pictures of the muscles with their names. The few muscles without a picture show only the name. */
+function MuscleTiles({ slugs, primary = false }: { slugs: string[]; primary?: boolean }) {
+  const { lang } = useI18n()
+  return (
+    <div className="muscle-tiles" data-primary={primary}>
+      {slugs.map((m) => {
+        const icon = muscleIconUrl(m)
+        return (
+          <div className="muscle-tile" key={m}>
+            {icon && <img src={icon} alt="" width={128} height={128} />}
+            <span>{formatSlugL(m, lang)}</span>
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
