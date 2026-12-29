@@ -4,6 +4,7 @@ import { AuthSheet } from '../components/AuthSheet'
 import { GoogleButton } from '../components/GoogleButton'
 import { Icon } from '../components/Icon'
 import { McpAccessCard } from '../components/McpAccessCard'
+import { RoutineCards } from '../components/RoutineSheet'
 import { Switch } from '../components/ui'
 import { localizePhase, offlineText, unitLabel, useI18n } from '../lib/i18n'
 import { todayISO, weekInfo } from '../lib/progress'
@@ -496,6 +497,12 @@ export function SettingsView({ onToast }: { onToast: (msg: string) => void }) {
             />
           </div>
         </div>
+      </section>
+
+      <section className="section">
+        <h2>{t('Warm-up & cool-down', 'Разминка и заминка')}</h2>
+        <p className="small muted">{t('Used in every workout.', 'Используются в каждой тренировке.')}</p>
+        <RoutineCards />
       </section>
 
       <section className="section">

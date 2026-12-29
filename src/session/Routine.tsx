@@ -79,7 +79,7 @@ export function Routine({
   return (
     <div className="card list">
       {items.map((item, i) => (
-        <div className="list-item routine-item" key={item.name} data-done={checked[i]}>
+        <div className="list-item routine-item" key={`${i}-${item.name}`} data-done={checked[i]}>
           <button
             type="button"
             className="check"

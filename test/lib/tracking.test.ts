@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adoptTimes, bodyLogOf, cleanTracking, mergeTracking, programsOf, settleTimes, stamp, trackingToPush } from '../../src/lib/tracking'
+import { adoptTimes, bodyLogOf, cleanTracking, mergeTracking, programsOf, routinesOf, settleTimes, stamp, trackingToPush } from '../../src/lib/tracking'
 import type { TrackingItem } from '../../src/lib/tracking'
 
 const weight = (updatedAt: number, value: number | null, date = '2027-01-04'): TrackingItem => ({
@@ -48,5 +48,16 @@ describe('tracking', () => {
     // The reply was lost: the same value is not sent again, a different one is.
     expect(trackingToPush(adoptTimes([at(900)], [at(500)]), [at(500)])).toEqual([])
     expect(trackingToPush(adoptTimes([at(900, 81)], [at(500)]), [at(500)])).toEqual([at(900, 81)])
+  })
+})
+
+describe('edited warm-up and cool-down', () => {
+  const item = (id: string, value: unknown) => ({ kind: 'routine', id, updatedAt: 1, value })
+
+  it('reads good moves and drops broken ones', () => {
+    const moves = [{ base: 'march' }, { exerciseId: 'plank', seconds: 30 }, { name: ' Row ', reps: 5, sides: true }, { reps: 5 }, { exerciseId: 9999 }, { name: 'X', seconds: -1 }]
+    expect(routinesOf(cleanTracking([item('warmup', { moves }), item('other', { moves }), item('cooldown', null)]))).toEqual({
+      warmup: [{ base: 'march' }, { exerciseId: 'plank', seconds: 30 }, { name: 'Row', reps: 5, sides: true }, { name: 'X', reps: 10 }],
+    })
   })
 })

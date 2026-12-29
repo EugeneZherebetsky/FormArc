@@ -1,4 +1,7 @@
-// Programs and body data: what is stored, how it is checked when read back, and how two devices are merged.
+// Programs, body data and edited warm-ups: what is stored, how it is checked when read back, and how two devices are merged.
+
+import { isExerciseId } from '../data/exerciseIds'
+import type { ExerciseId } from './types'
 
 export const BODY_METRICS = [
   { id: 'weight', unit: 'kg', min: 20, max: 400, en: 'Weight', ru: 'Вес' },
@@ -64,9 +67,31 @@ export interface Program {
   carbsG?: number
 }
 
+/** One move of a warm-up or cool-down the person edited. It has a `base`, an `exerciseId` or a `name`. */
+export interface RoutineMove {
+  /** Id of a standard move (WARM_UP, COOL_DOWN), which keeps its translation and fits the workout's equipment. */
+  base?: string
+  exerciseId?: ExerciseId
+  /** The person's own text. */
+  name?: string
+  /** Either reps or seconds. Neither means the standard amount of the base move. */
+  reps?: number
+  seconds?: number
+  sides?: boolean
+}
+
+export const ROUTINE_IDS = ['warmup', 'cooldown'] as const
+export type RoutineId = (typeof ROUTINE_IDS)[number]
+export const MAX_ROUTINE_MOVES = 30
+export const MAX_MOVE_NAME = 80
+export const MAX_MOVE_REPS = 200
+export const MAX_MOVE_SECONDS = 900
+
 export type TrackingItem =
   | { kind: 'program'; id: string; updatedAt: number; value: Omit<Program, 'id'> | null }
   | { kind: 'body'; id: string; updatedAt: number; value: number | null }
+  /** null means the standard list. */
+  | { kind: 'routine'; id: RoutineId; updatedAt: number; value: { moves: RoutineMove[] } | null }
 
 export const MAX_PROGRAM_DAYS = 371
 
@@ -83,6 +108,8 @@ export function isDateISO(v: unknown): v is string {
 const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined)
 const num = (v: unknown, min: number, max: number) =>
   typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? Math.round(v * 100) / 100 : undefined
+
+const whole = (v: unknown, max: number) => (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= max ? (v as number) : undefined)
 
 /** Leaves out keys without a value. */
 function defined<T extends object>(o: T): T {
@@ -127,6 +154,23 @@ function toProgramValue(v: unknown): Omit<Program, 'id'> | null {
   })
 }
 
+function toMove(v: unknown): RoutineMove | null {
+  if (!isObj(v)) return null
+  const base = text(v.base, 40)
+  const exerciseId = !base && isExerciseId(v.exerciseId) ? v.exerciseId : undefined
+  const name = !base && !exerciseId ? text(v.name, MAX_MOVE_NAME) : undefined
+  if (!base && !exerciseId && !name) return null
+  const seconds = whole(v.seconds, MAX_MOVE_SECONDS)
+  const reps = seconds ? undefined : (whole(v.reps, MAX_MOVE_REPS) ?? (base ? undefined : 10))
+  return defined({ base, exerciseId, name, reps, seconds, sides: (seconds || reps) && v.sides === true ? true : undefined })
+}
+
+function toRoutineValue(v: unknown): { moves: RoutineMove[] } | null {
+  if (!isObj(v) || !Array.isArray(v.moves)) return null
+  const moves = v.moves.slice(0, MAX_ROUTINE_MOVES).map(toMove).filter((m) => m !== null)
+  return moves.length > 0 ? { moves } : null
+}
+
 function parseBodyId(id: string): { date: string; metric: (typeof BODY_METRICS)[number] } | null {
   const [date, name] = id.split('.')
   const metric = BODY_METRICS.find((m) => m.id === name)
@@ -139,6 +183,11 @@ function toItem(v: unknown): TrackingItem | null {
   if (v.kind === 'program') {
     const value = v.value === null ? null : toProgramValue(v.value)
     return value || v.value === null ? { kind: 'program', id, updatedAt, value } : null
+  }
+  if (v.kind === 'routine') {
+    const routine = ROUTINE_IDS.find((x) => x === id)
+    const value = v.value === null ? null : toRoutineValue(v.value)
+    return routine && (value || v.value === null) ? { kind: 'routine', id: routine, updatedAt, value } : null
   }
   if (v.kind === 'body') {
     const parsed = parseBodyId(id)
@@ -215,5 +264,12 @@ export function bodyLogOf(items: TrackingItem[]): BodyLog {
     const parsed = parseBodyId(x.id)
     if (parsed) (out[parsed.date] ??= {})[parsed.metric.id] = x.value
   }
+  return out
+}
+
+/** The warm-up and cool-down the person edited. A missing one is the standard list. */
+export function routinesOf(items: TrackingItem[]): Partial<Record<RoutineId, RoutineMove[]>> {
+  const out: Partial<Record<RoutineId, RoutineMove[]>> = {}
+  for (const x of items) if (x.kind === 'routine' && x.value) out[x.id] = x.value.moves
   return out
 }

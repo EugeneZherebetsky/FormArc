@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { ActiveSession } from './session'
-import type { BodyDay, BodyLog, BodyMetric, Program, TrackingItem } from './tracking'
+import type { BodyDay, BodyLog, BodyMetric, Program, RoutineId, RoutineMove, TrackingItem } from './tracking'
 import type { AuthUser, CustomPlan, Session, Settings, SyncStatus } from './types'
 
 export interface Store {
@@ -13,7 +13,9 @@ export interface Store {
   /** Newest start date first. */
   programs: Program[]
   body: BodyLog
-  /** Programs and body data as stored, for backups. */
+  /** Edited warm-up and cool-down. A missing one is the standard list. */
+  routines: Partial<Record<RoutineId, RoutineMove[]>>
+  /** Programs, body data and routines as stored, for backups. */
   tracking: TrackingItem[]
   active: ActiveSession | null
   syncStatus: SyncStatus
@@ -30,6 +32,8 @@ export interface Store {
   deleteProgram: (id: string) => void
   /** Saves values of one day. null removes a value. */
   saveBody: (date: string, values: { [M in BodyMetric]?: BodyDay[M] | null }) => void
+  /** null goes back to the standard list. */
+  saveRoutine: (id: RoutineId, moves: RoutineMove[] | null) => void
   login: (username: string, password: string) => Promise<{ ok: boolean; message: string }>
   register: (username: string, password: string, displayName?: string) => Promise<{ ok: boolean; message: string }>
   logout: () => Promise<void>

@@ -17,7 +17,7 @@ export interface ProgressHint {
 export function progressHints(sessions: Session[], customPlans: CustomPlan[], settings: Settings): ProgressHint[] {
   const out: ProgressHint[] = []
   for (const plan of customPlans) {
-    const start = createCustomSession(plan, sessions, settings, 0, 0)
+    const start = createCustomSession(plan, sessions, settings)
     plan.items.forEach((item, i) => {
       const id = canonicalExerciseId(item.exerciseId)
       const p = sessionProgression(start, sessions, i)

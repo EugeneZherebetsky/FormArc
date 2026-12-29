@@ -1,7 +1,8 @@
 import { getAnyExercise } from '../data/catalog'
-import { WORKOUTS, toBlocks } from '../data/program'
+import { COOL_DOWN, WARM_UP, WORKOUTS, toBlocks } from '../data/program'
 import type { Slot } from '../data/program'
 import { isRecoverWeek, lastLogFor, resolveExercise, setsFor, startingSets, weekInfo } from './progress'
+import type { RoutineId, RoutineMove } from './tracking'
 import type { CustomPlan, ExerciseLog, Session, SessionKind, Settings, WorkoutId } from './types'
 
 export type Stage = 'safety' | 'warmup' | 'main' | 'cooldown' | 'finish'
@@ -31,6 +32,9 @@ export interface ActiveSession {
   stage: Stage
   warmup: boolean[]
   cooldown: boolean[]
+  /** The edited lists this workout uses. Missing means the standard list. */
+  warmupMoves?: RoutineMove[]
+  cooldownMoves?: RoutineMove[]
   slots: Slot[]
   exercises: ExerciseLog[]
   queue: Step[]
@@ -74,12 +78,40 @@ export function buildQueue(slots: Slot[], exercises: ExerciseLog[]): Step[] {
   return queue
 }
 
+type Routines = Partial<Record<RoutineId, RoutineMove[]>>
+
+function routineState({ warmup, cooldown }: Routines) {
+  return {
+    warmup: Array<boolean>((warmup ?? WARM_UP).length).fill(false),
+    cooldown: Array<boolean>((cooldown ?? COOL_DOWN).length).fill(false),
+    ...(warmup ? { warmupMoves: warmup } : {}),
+    ...(cooldown ? { cooldownMoves: cooldown } : {}),
+  }
+}
+
+const moveKey = (m: RoutineMove) => JSON.stringify([m.base, m.exerciseId, m.name])
+
+/** Uses an edited list in the running workout. Ticks stay with their moves. */
+export function changeRoutine(s: ActiveSession, id: RoutineId, moves: RoutineMove[] | null) {
+  const field = id === 'warmup' ? 'warmupMoves' : 'cooldownMoves'
+  const standard: RoutineMove[] = (id === 'warmup' ? WARM_UP : COOL_DOWN).map((x) => ({ base: x.id }))
+  const before = (s[field] ?? standard).map(moveKey)
+  const ticks = s[id]
+  s[id] = (moves ?? standard).map((m) => {
+    const at = before.indexOf(moveKey(m))
+    if (at === -1) return false
+    before[at] = ''
+    return ticks[at] ?? false
+  })
+  if (moves) s[field] = moves
+  else delete s[field]
+}
+
 export function createSession(
   workout: WorkoutId,
   sessions: Session[],
   settings: Settings,
-  warmupLen: number,
-  cooldownLen: number,
+  routines: Routines = {},
 ): ActiveSession {
   const info = weekInfo(settings.programStart)
   const slots = WORKOUTS[workout].slots
@@ -117,8 +149,7 @@ export function createSession(
     pausedAt: null,
     pausedMs: 0,
     stage: settings.showSafetyCheck ? 'safety' : 'warmup',
-    warmup: Array(warmupLen).fill(false),
-    cooldown: Array(cooldownLen).fill(false),
+    ...routineState(routines),
     slots,
     exercises,
     queue: buildQueue(slots, exercises),
@@ -131,8 +162,7 @@ export function createCustomSession(
   plan: CustomPlan,
   sessions: Session[],
   settings: Settings,
-  warmupLen: number,
-  cooldownLen: number,
+  routines: Routines = {},
 ): ActiveSession {
   const info = weekInfo(settings.programStart)
   const slots: Slot[] = plan.items.map((item, i) => {
@@ -172,8 +202,7 @@ export function createCustomSession(
     pausedAt: null,
     pausedMs: 0,
     stage: settings.showSafetyCheck ? 'safety' : 'warmup',
-    warmup: Array(warmupLen).fill(false),
-    cooldown: Array(cooldownLen).fill(false),
+    ...routineState(routines),
     slots,
     exercises,
     queue: buildQueue(slots, exercises),

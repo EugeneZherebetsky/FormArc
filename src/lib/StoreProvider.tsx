@@ -8,8 +8,8 @@ import type { ActiveSession } from './session'
 import { adoptTime, ApiError, countRejected, isConnectionError, mergeSettings, settleDeletions, settleSession, settleTime, syncApi } from './sync'
 import type { SentChanges, SyncDeletions } from './sync'
 import { applyToSchedule } from './programs'
-import { adoptTimes, bodyLogOf, cleanTracking, mergeTracking, programsOf, settleTimes, stamp, trackingToPush } from './tracking'
-import type { Program, TrackingItem } from './tracking'
+import { adoptTimes, bodyLogOf, cleanTracking, mergeTracking, programsOf, routinesOf, settleTimes, stamp, trackingToPush } from './tracking'
+import type { Program, RoutineId, RoutineMove, TrackingItem } from './tracking'
 import { DEFAULT_SETTINGS } from './types'
 import type { AuthUser, CustomPlan, Session, Settings, SyncStatus } from './types'
 
@@ -660,6 +660,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [saveTracking],
   )
 
+  const saveRoutine = useCallback(
+    (id: RoutineId, moves: RoutineMove[] | null) => {
+      const value = moves && { moves }
+      saveTracking([{ kind: 'routine', id, value } as Omit<TrackingItem, 'updatedAt'>])
+    },
+    [saveTracking],
+  )
+
   const importData = useCallback(
     (data: unknown) => {
       const backup = parseBackup(data)
@@ -759,6 +767,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return res
   }, [guestWorkouts, syncWithLocal])
 
+  const routines = useMemo(() => routinesOf(tracking), [tracking])
   const programs = useMemo(() => programsOf(tracking), [tracking])
   const body = useMemo(() => bodyLogOf(tracking), [tracking])
 
@@ -772,6 +781,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       customPlans,
       programs,
       body,
+      routines,
       tracking,
       active,
       syncStatus,
@@ -786,6 +796,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       saveProgram,
       deleteProgram,
       saveBody,
+      saveRoutine,
       login,
       register,
       logout,
@@ -805,6 +816,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       customPlans,
       programs,
       body,
+      routines,
       tracking,
       active,
       syncStatus,
@@ -818,6 +830,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       saveProgram,
       deleteProgram,
       saveBody,
+      saveRoutine,
       login,
       register,
       logout,

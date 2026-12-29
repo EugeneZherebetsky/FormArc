@@ -1,6 +1,6 @@
 import { exerciseThumb, getAnyExercise, useCatalog } from '../data/catalog'
-import { COOL_DOWN_RU, WARM_UP_RU } from '../data/exercises.ru'
-import { COOL_DOWN, WARM_UP, WORKOUTS, slotKey, toBlocks } from '../data/program'
+import { WORKOUTS, slotKey, toBlocks } from '../data/program'
+import { routineFor } from '../data/routines'
 import {
   anchorNoteL,
   localizePhase,
@@ -25,15 +25,15 @@ export function WorkoutPreview({
   onStart: () => void
   onOpenExercise: (id: ExerciseId) => void
 }) {
-  const { settings, updateSettings } = useStore()
+  const { settings, updateSettings, routines } = useStore()
   const { lang, ru, t } = useI18n()
   useCatalog()
   const info = weekInfo(settings.programStart)
   const phase = localizePhase(info.phase, lang)
   const w = WORKOUTS[workout]
   const wName = t(w.name, `Тренировка ${workout}`)
-  const warmupItems = ru ? WARM_UP_RU : WARM_UP
-  const cooldownItems = ru ? COOL_DOWN_RU : COOL_DOWN
+  const warmupItems = routineFor('warmup', routines.warmup, ru)
+  const cooldownItems = routineFor('cooldown', routines.cooldown, ru)
 
   const setSwap = (key: string, id: ExerciseId) => updateSettings({ swaps: { ...settings.swaps, [key]: id } })
 
@@ -56,8 +56,8 @@ export function WorkoutPreview({
 
       <section className="stack">
         <div className="section-head">
-          <h3>{t('Warm-up · 5 min', 'Разминка · 5 мин')}</h3>
-          <span className="small muted">{t(`${WARM_UP.length} moves`, `${WARM_UP.length} упр.`)}</span>
+          <h3>{routines.warmup ? t('Warm-up', 'Разминка') : t('Warm-up · 5 min', 'Разминка · 5 мин')}</h3>
+          <span className="small muted">{t(`${warmupItems.length} moves`, `${warmupItems.length} упр.`)}</span>
         </div>
         <p className="small muted">{warmupItems.map((x) => x.name).join(' · ')}</p>
       </section>
@@ -142,8 +142,8 @@ export function WorkoutPreview({
 
       <section className="stack">
         <div className="section-head">
-          <h3>{t('Cool-down · 5 min', 'Заминка · 5 мин')}</h3>
-          <span className="small muted">{t(`${COOL_DOWN.length} stretches`, `${COOL_DOWN.length} упр.`)}</span>
+          <h3>{routines.cooldown ? t('Cool-down', 'Заминка') : t('Cool-down · 5 min', 'Заминка · 5 мин')}</h3>
+          <span className="small muted">{t(`${cooldownItems.length} moves`, `${cooldownItems.length} упр.`)}</span>
         </div>
         <p className="small muted">{cooldownItems.map((x) => x.name).join(' · ')}</p>
       </section>
