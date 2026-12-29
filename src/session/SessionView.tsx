@@ -1,10 +1,11 @@
 import { useCallback, useState } from 'react'
 import { estimateSessionCalories, getAnyExercise, useCatalog } from '../data/catalog'
 import { toBlocks } from '../data/program'
-import { coolDownFor, safetyRules, sessionGear, warmUpFor } from '../data/routines'
+import { routineFor, safetyRules, sessionGear } from '../data/routines'
 import { ExerciseSheet } from '../components/ExerciseSheet'
 import { Icon } from '../components/Icon'
 import { NumberInput } from '../components/NumberInput'
+import { RoutineSheet } from '../components/RoutineSheet'
 import { BandPicker, Stepper, Switch } from '../components/ui'
 import {
   anchorNoteL,
@@ -14,6 +15,7 @@ import {
   formatLoadsL,
   localizePhase,
   localizeTarget,
+  pluralExercises,
   repsLabelL,
   unitLabel,
   useI18n,
@@ -21,9 +23,10 @@ import {
 import { hitTopOfRange, isRecoverWeek, lastLogFor, weekInfo } from '../lib/progress'
 import { nextLoads, sessionProgression, takeLastLoad, takeSuggestedLoad } from '../lib/progression'
 import type { Progression } from '../lib/progression'
-import { elapsedMs, nextOpenStep, restAfter, setCustomRest, toSession } from '../lib/session'
+import { changeRoutine, elapsedMs, nextOpenStep, restAfter, setCustomRest, toSession } from '../lib/session'
 import type { ActiveSession, Stage } from '../lib/session'
 import { useStore } from '../lib/store'
+import type { RoutineId } from '../lib/tracking'
 import { fmtClock, sounds, useNow, useWakeLock } from '../lib/timer'
 import { convertWeight } from '../lib/types'
 import type { BandLevel, ExerciseId, Language, LoadType, Session, Settings, WeightUnit } from '../lib/types'
@@ -36,6 +39,7 @@ export function SessionView({ onMinimize }: { onMinimize: () => void }) {
   const { lang, ru, t } = useI18n()
   useCatalog()
   const [overview, setOverview] = useState(false)
+  const [editing, setEditing] = useState<RoutineId | null>(null)
   const [detail, setDetail] = useState<ExerciseId | null>(null)
   const now = useNow(250, !!active && active.pausedAt === null && active.stage !== 'finish')
   useWakeLock(settings.keepAwake && !!active)
@@ -73,6 +77,7 @@ export function SessionView({ onMinimize }: { onMinimize: () => void }) {
   const sessionTitle = s.planName ?? t(`Workout ${s.workout}`, `Тренировка ${s.workout}`)
 
   const gear = sessionGear(s.exercises)
+  const warmupItems = routineFor('warmup', s.warmupMoves, ru, gear)
 
   const togglePause = () =>
     update((x) => {
@@ -290,20 +295,27 @@ export function SessionView({ onMinimize }: { onMinimize: () => void }) {
           {s.stage === 'warmup' && (
             <>
               <div className="set-title">
-                <span className="eyebrow">{t('5 minutes', '5 минут')}</span>
-                <h1>{t('Warm-up', 'Разминка')}</h1>
+                <span className="eyebrow">{s.warmupMoves ? pluralExercises(warmupItems.length, lang) : t('5 minutes', '5 минут')}</span>
+                <div className="row between">
+                  <h1>{t('Warm-up', 'Разминка')}</h1>
+                  <button type="button" className="btn btn-ghost" onClick={() => setEditing('warmup')} id="warmup-edit">
+                    <Icon name="edit" /> {t('Edit', 'Изменить')}
+                  </button>
+                </div>
                 <p className="muted small">{t('Tick off each move. Timed moves have a built-in timer.', 'Отмечайте упражнения. Для движений на время есть встроенный таймер.')}</p>
               </div>
               <Routine
-                items={warmUpFor(gear, ru)}
+                items={warmupItems}
                 checked={s.warmup}
                 idPrefix="warmup"
                 onToggle={(i, v) => update((x) => void (x.warmup[i] = v))}
                 onOpenExercise={setDetail}
               />
-              {s.exercises[0] && (
+              {s.exercises[0] && warmupItems.some((x) => x.id === 'first-exercise') && (
                 <p className="small muted">
-                  {t('Last move: one light set of', 'Последний шаг: один лёгкий подход —')}{' '}
+                  {s.warmupMoves
+                    ? t('First exercise of the day: one light set of', 'Первое упражнение дня: один лёгкий подход —')
+                    : t('Last move: one light set of', 'Последний шаг: один лёгкий подход —')}{' '}
                   <b>{getAnyExercise(s.exercises[0].exerciseId, lang).name}</b>.
                 </p>
               )}
@@ -326,14 +338,19 @@ export function SessionView({ onMinimize }: { onMinimize: () => void }) {
           {s.stage === 'cooldown' && (
             <>
               <div className="set-title">
-                <span className="eyebrow">{t('5 minutes', '5 минут')}</span>
-                <h1>{t('Cool-down', 'Заминка')}</h1>
+                <span className="eyebrow">{s.cooldownMoves ? pluralExercises(s.cooldown.length, lang) : t('5 minutes', '5 минут')}</span>
+                <div className="row between">
+                  <h1>{t('Cool-down', 'Заминка')}</h1>
+                  <button type="button" className="btn btn-ghost" onClick={() => setEditing('cooldown')} id="cooldown-edit">
+                    <Icon name="edit" /> {t('Edit', 'Изменить')}
+                  </button>
+                </div>
                 <p className="muted small">
                   {t('Ease into each stretch until you feel mild tension. It should never feel painful.', 'Входите в растяжку плавно до лёгкого натяжения — боли быть не должно.')}
                 </p>
               </div>
               <Routine
-                items={coolDownFor(gear, ru)}
+                items={routineFor('cooldown', s.cooldownMoves, ru, gear)}
                 checked={s.cooldown}
                 idPrefix="cooldown"
                 onToggle={(i, v) => update((x) => void (x.cooldown[i] = v))}
@@ -447,6 +464,15 @@ export function SessionView({ onMinimize }: { onMinimize: () => void }) {
             goStage('cooldown')
             setOverview(false)
           }}
+        />
+      )}
+      {editing && (
+        <RoutineSheet
+          id={editing}
+          moves={editing === 'warmup' ? s.warmupMoves : s.cooldownMoves}
+          gear={gear}
+          onClose={() => setEditing(null)}
+          onSaved={(moves) => update((x) => changeRoutine(x, editing, moves))}
         />
       )}
       {detail !== null && <ExerciseSheet id={detail} onClose={() => setDetail(null)} />}

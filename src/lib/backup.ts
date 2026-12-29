@@ -1,12 +1,8 @@
-import { EXERCISES } from '../data/exercises'
+import { isExerciseId } from '../data/exerciseIds'
 import { DEFAULT_SETTINGS, MAX_CUSTOM_PLANS } from './types'
 import { cleanTracking } from './tracking'
 import type { TrackingItem } from './tracking'
-import type { BandLevel, CustomPlan, CustomPlanItem, ExerciseId, ExerciseLog, Session, SetLog, Settings } from './types'
-
-const EXERCISE_IDS = new Set(EXERCISES.map((e) => e.id))
-const isExerciseId = (v: unknown): v is ExerciseId =>
-  (typeof v === 'number' && EXERCISE_IDS.has(v)) || (typeof v === 'string' && /^[0-9a-zA-Z_-]{1,80}$/.test(v))
+import type { BandLevel, CustomPlan, CustomPlanItem, ExerciseLog, Session, SetLog, Settings } from './types'
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)

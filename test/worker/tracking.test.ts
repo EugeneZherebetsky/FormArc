@@ -25,6 +25,16 @@ describe('programs and body data', () => {
     expect(await pull(env, cookie)).toContainEqual(weight(6, null))
   })
 
+  it('stores an edited warm-up and rejects other lists', async () => {
+    const env = makeEnv()
+    const { cookie } = await register(env, 'alice')
+    const list = (id: string, value: unknown) => ({ kind: 'routine', id, updatedAt: 5, value })
+    const good = [list('cooldown', null), list('warmup', { moves: [{ base: 'march' }, { name: 'Гребля', seconds: 60 }] })]
+    const res = await call(env, '/api/sync/push', { method: 'POST', cookie, body: { tracking: [...good, list('lunch', null), list('warmup', { moves: [] })] } })
+    expect(((await res.json()) as { rejected: { tracking: string[] } }).rejected.tracking).toEqual(['lunch', 'warmup'])
+    expect(await pull(env, cookie)).toEqual(good)
+  })
+
   it('keeps the newer version when an older one arrives later', async () => {
     const env = makeEnv()
     const { cookie } = await register(env, 'alice')

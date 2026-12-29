@@ -1,12 +1,11 @@
 import {
-  COOL_DOWN_RU,
   EQUIPMENT_RU,
   HARDER_STEPS_RU,
   SAFETY_RU,
   SWAP_TABLE_RU,
-  WARM_UP_RU,
 } from '../data/exercises.ru'
-import { COOL_DOWN, EQUIPMENT, HARDER_STEPS, PHASES, SAFETY, SWAP_TABLE, WARM_UP } from '../data/program'
+import { EQUIPMENT, HARDER_STEPS, PHASES, SAFETY, SWAP_TABLE } from '../data/program'
+import { RoutineCards } from '../components/RoutineSheet'
 import { Icon } from '../components/Icon'
 import { localizePhase, useI18n } from '../lib/i18n'
 import { weekInfo } from '../lib/progress'
@@ -20,8 +19,6 @@ export function GuideView() {
   const equipment = ru ? EQUIPMENT_RU : EQUIPMENT
   const harder = ru ? HARDER_STEPS_RU : HARDER_STEPS
   const swaps = ru ? SWAP_TABLE_RU : SWAP_TABLE
-  const warmup = ru ? WARM_UP_RU : WARM_UP
-  const cooldown = ru ? COOL_DOWN_RU : COOL_DOWN
   const safety = ru ? SAFETY_RU : SAFETY
 
   return (
@@ -128,35 +125,10 @@ export function GuideView() {
 
       <section className="section">
         <h2>{t('Warm-up & cool-down', 'Разминка и заминка')}</h2>
-        <div className="card card-pad stack">
-          <h3>{t('Warm-up · 5 min', 'Разминка · 5 мин')}</h3>
-          <table className="set-table">
-            <tbody>
-              {warmup.map((x) => (
-                <tr key={x.name}>
-                  <td>{x.name}</td>
-                  <td className="muted num">{x.amount}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="card card-pad stack">
-          <h3>{t('Cool-down · 5 min', 'Заминка · 5 мин')}</h3>
-          <table className="set-table">
-            <tbody>
-              {cooldown.map((x) => (
-                <tr key={x.name}>
-                  <td>{x.name}</td>
-                  <td className="muted num">{x.amount}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="tiny muted">
-            {t('Ease into each stretch until you feel mild tension. It should never feel painful.', 'Входите в растяжку плавно до лёгкого натяжения — боли быть не должно.')}
-          </p>
-        </div>
+        <RoutineCards />
+        <p className="tiny muted">
+          {t('Ease into each stretch until you feel mild tension. It should never feel painful.', 'Входите в растяжку плавно до лёгкого натяжения — боли быть не должно.')}
+        </p>
       </section>
 
       <section className="section">

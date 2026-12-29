@@ -3041,3 +3041,32 @@ input[type='date'].input {
     display: table-header-group;
   }
 }
+
+/* ---------- Warm-up and cool-down editor ---------- */
+
+.routine-edit {
+  gap: 8px;
+}
+
+.routine-edit .input {
+  width: auto;
+  padding: 7px 9px;
+  border-radius: 10px;
+}
+
+.routine-edit input.input {
+  width: 60px;
+  text-align: center;
+}
+
+.routine-order {
+  --h: 34px;
+  flex: none;
+  gap: 0;
+}
+
+.routine-save {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+}

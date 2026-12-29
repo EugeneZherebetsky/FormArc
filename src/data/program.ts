@@ -95,6 +95,8 @@ export const WEEK_PLAN: { day: string; label: string; kind: 'train' | 'walk' | '
 ]
 
 export interface RoutineItem {
+  /** Names a standard move in saved lists, so it must never change. */
+  id?: string
   name: string
   amount: string
   /** Seconds for a hold/timer, if timed. */
@@ -105,22 +107,22 @@ export interface RoutineItem {
 }
 
 export const WARM_UP: RoutineItem[] = [
-  { name: 'March in place or skip', amount: '60 s', seconds: 60 },
-  { name: 'Arm circles, forward and back', amount: '10 each' },
-  { name: 'Band Pull-Aparts, light band', amount: '15', exerciseId: 'band-pull-apart' },
-  { name: 'Bodyweight squats', amount: '10' },
-  { name: 'Hip hinges, hands on hips', amount: '10' },
-  { name: 'Lateral Band Walk', amount: '10 steps each way', exerciseId: 'banded-lateral-walk' },
-  { name: 'First exercise of the day, very light band', amount: '1 × 10' },
+  { id: 'march', name: 'March in place or skip', amount: '60 s', seconds: 60 },
+  { id: 'arm-circles', name: 'Arm circles, forward and back', amount: '10 each' },
+  { id: 'pull-aparts', name: 'Band Pull-Aparts, light band', amount: '15', exerciseId: 'band-pull-apart' },
+  { id: 'squats', name: 'Bodyweight squats', amount: '10' },
+  { id: 'hip-hinges', name: 'Hip hinges, hands on hips', amount: '10' },
+  { id: 'lateral-walk', name: 'Lateral Band Walk', amount: '10 steps each way', exerciseId: 'banded-lateral-walk' },
+  { id: 'first-exercise', name: 'First exercise of the day, very light band', amount: '1 × 10' },
 ]
 
 export const COOL_DOWN: RoutineItem[] = [
-  { name: 'Doorway chest stretch', amount: '30–45 s', seconds: 40 },
-  { name: 'Kneeling hip-flexor stretch', amount: '30 s / side', seconds: 30, sides: true },
-  { name: 'Lying hamstring stretch, band around foot', amount: '30 s / side', seconds: 30, sides: true },
-  { name: 'Overhead triceps stretch', amount: '30 s / side', seconds: 30, sides: true },
-  { name: 'Child’s pose, arms reaching forward', amount: '45 s', seconds: 45 },
-  { name: 'Slow nasal breathing', amount: '5 breaths', seconds: 40 },
+  { id: 'chest-stretch', name: 'Doorway chest stretch', amount: '30–45 s', seconds: 40 },
+  { id: 'hip-flexor-stretch', name: 'Kneeling hip-flexor stretch', amount: '30 s / side', seconds: 30, sides: true },
+  { id: 'hamstring-stretch', name: 'Lying hamstring stretch, band around foot', amount: '30 s / side', seconds: 30, sides: true },
+  { id: 'triceps-stretch', name: 'Overhead triceps stretch', amount: '30 s / side', seconds: 30, sides: true },
+  { id: 'childs-pose', name: 'Child’s pose, arms reaching forward', amount: '45 s', seconds: 45 },
+  { id: 'breathing', name: 'Slow nasal breathing', amount: '5 breaths', seconds: 40 },
 ]
 
 /* ---------- 8-week progression ---------- */

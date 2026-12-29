@@ -1,6 +1,7 @@
 // Safety check, warm-up and cool-down of a workout, matched to the equipment it uses.
-// The lists keep one entry per WARM_UP / COOL_DOWN move, because a workout in progress stores its ticks by position.
+// The lists keep one entry per move, because a workout in progress stores its ticks by position.
 
+import type { RoutineId, RoutineMove } from '../lib/tracking'
 import type { ExerciseLog } from '../lib/types'
 import { getAnyExercise } from './catalog'
 import { COOL_DOWN_RU, SAFETY_RU, WARM_UP_RU } from './exercises.ru'
@@ -78,18 +79,18 @@ function localized(items: RoutineItem[], ruItems: { name: string; amount: string
   return ru ? items.map((item, i) => ({ ...item, ...ruItems[i] })) : [...items]
 }
 
-export function warmUpFor(gear: Gear, ru: boolean): RoutineItem[] {
+function warmUpFor(gear: Gear, ru: boolean): RoutineItem[] {
   const items = localized(WARM_UP, WARM_UP_RU, ru)
   if (gear.bands) return items
-  items[2] = ru ? { name: 'Сведение лопаток, руки в стороны', amount: '15' } : { name: 'Shoulder blade squeezes, arms out to the sides', amount: '15' }
-  items[5] = ru ? { name: 'Боковые выпады', amount: 'по 8 на сторону' } : { name: 'Side lunges', amount: '8 each side' }
+  items[2] = ru ? { id: 'pull-aparts', name: 'Сведение лопаток, руки в стороны', amount: '15' } : { id: 'pull-aparts', name: 'Shoulder blade squeezes, arms out to the sides', amount: '15' }
+  items[5] = ru ? { id: 'lateral-walk', name: 'Боковые выпады', amount: 'по 8 на сторону' } : { id: 'lateral-walk', name: 'Side lunges', amount: '8 each side' }
   items[6] = gear.weights
-    ? { name: ru ? 'Первое упражнение дня, лёгкий вес' : 'First exercise of the day, light weight', amount: '1 × 10' }
-    : { name: ru ? 'Первое упражнение дня, в лёгком варианте' : 'First exercise of the day, easy version', amount: '1 × 10' }
+    ? { id: 'first-exercise', name: ru ? 'Первое упражнение дня, лёгкий вес' : 'First exercise of the day, light weight', amount: '1 × 10' }
+    : { id: 'first-exercise', name: ru ? 'Первое упражнение дня, в лёгком варианте' : 'First exercise of the day, easy version', amount: '1 × 10' }
   return items
 }
 
-export function coolDownFor(gear: Gear, ru: boolean): RoutineItem[] {
+function coolDownFor(gear: Gear, ru: boolean): RoutineItem[] {
   const items = localized(COOL_DOWN, COOL_DOWN_RU, ru)
   if (gear.bands) return items
   items[2] = {
@@ -97,4 +98,48 @@ export function coolDownFor(gear: Gear, ru: boolean): RoutineItem[] {
     name: ru ? 'Растяжка задней поверхности бедра лёжа с полотенцем' : 'Lying hamstring stretch, towel around foot',
   }
   return items
+}
+
+const BANDS: Gear = { bands: true, weights: false, anchor: true }
+
+/** The moves to show. Without [moves] it is the standard list, without [gear] the version with bands. */
+export function routineFor(id: RoutineId, moves: RoutineMove[] | undefined, ru: boolean, gear: Gear = BANDS): RoutineItem[] {
+  if (!moves) return id === 'warmup' ? warmUpFor(gear, ru) : coolDownFor(gear, ru)
+  const standard = [...warmUpFor(gear, ru), ...coolDownFor(gear, ru)]
+  return moves.map((m) => {
+    const base = standard.find((x) => x.id === m.base)
+    if (base && !m.reps && !m.seconds) return base
+    return {
+      ...(m.base ? { id: m.base } : {}),
+      name: base?.name ?? m.name ?? (m.exerciseId ? getAnyExercise(m.exerciseId, ru ? 'ru' : 'en').name : (m.base ?? '')),
+      amount: amountText(m, ru),
+      ...(m.seconds ? { seconds: m.seconds } : {}),
+      ...(m.seconds && m.sides ? { sides: true } : {}),
+      ...((base?.exerciseId ?? m.exerciseId) ? { exerciseId: base?.exerciseId ?? m.exerciseId } : {}),
+    }
+  })
+}
+
+function amountText({ reps, seconds, sides }: RoutineMove, ru: boolean): string {
+  if (seconds) return `${seconds} ${ru ? 'с' : 's'}${sides ? (ru ? ' / сторону' : ' / side') : ''}`
+  if (!reps) return ''
+  return sides ? (ru ? `по ${reps} на сторону` : `${reps} each side`) : String(reps)
+}
+
+/** A standard list as moves to edit. */
+export function standardMoves(id: RoutineId): RoutineMove[] {
+  return (id === 'warmup' ? WARM_UP : COOL_DOWN).map((x) => ({ base: x.id }))
+}
+
+/** Numbers to start from when the amount of a standard move is changed. "30–45 s" has a timer of 40 s. */
+export function standardAmount(base: string): Pick<RoutineMove, 'reps' | 'seconds' | 'sides'> {
+  const item = [...WARM_UP, ...COOL_DOWN].find((x) => x.id === base)
+  if (item?.seconds) return { seconds: item.seconds, ...(item.sides ? { sides: true } : {}) }
+  const reps = base === 'first-exercise' ? 10 : parseInt(item?.amount ?? '', 10) || 10
+  return { reps, ...(/each/.test(item?.amount ?? '') ? { sides: true } : {}) }
+}
+
+/** The standard list is saved as null, so that later improvements to it still arrive. */
+export function isStandard(id: RoutineId, moves: RoutineMove[]): boolean {
+  return JSON.stringify(moves) === JSON.stringify(standardMoves(id))
 }

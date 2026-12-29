@@ -1,4 +1,4 @@
-// Training programs and body data. Each item syncs on its own and the newest change wins, so an app
+// Training programs, body data and edited warm-ups. Each item syncs on its own and the newest change wins, so an app
 // version that doesn't know about them can't overwrite them.
 
 export interface TrackingItem {
@@ -15,6 +15,8 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 
 /** Largest JSON size of one program. */
 const MAX_PROGRAM_CHARS = 50_000
+/** The same for an edited warm-up or cool-down. */
+const MAX_ROUTINE_CHARS = 10_000
 /** Items saved per SQL statement, to stay below D1's limit on the size of one parameter. */
 const CHUNK = 20
 
@@ -23,6 +25,17 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
 function isValue(kind: unknown, id: string, value: unknown): boolean {
   if (kind === 'body') return BODY_ID.test(id) && (value === null || (isNum(value) && value >= 0 && value <= 1000))
+  if (kind === 'routine') {
+    if (id !== 'warmup' && id !== 'cooldown') return false
+    if (value === null) return true
+    return (
+      isObj(value) &&
+      Array.isArray(value.moves) &&
+      value.moves.length > 0 &&
+      value.moves.every(isObj) &&
+      JSON.stringify(value).length <= MAX_ROUTINE_CHARS
+    )
+  }
   if (kind !== 'program') return false
   if (value === null) return true
   return (

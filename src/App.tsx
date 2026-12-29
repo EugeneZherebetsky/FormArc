@@ -1,5 +1,4 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useState } from 'react'
-import { COOL_DOWN, WARM_UP } from './data/program'
 import { Icon } from './components/Icon'
 import type { IconName } from './components/Icon'
 import { StoreProvider } from './lib/StoreProvider'
@@ -61,7 +60,7 @@ function initialAuthToast(lang: 'en' | 'ru'): string | null {
 }
 
 function AppShell() {
-  const { authLoading, settings, sessions, customPlans, active, setActive, updateSettings } = useStore()
+  const { authLoading, settings, sessions, customPlans, routines, active, setActive, updateSettings } = useStore()
   const { lang, t } = useI18n()
   const [tab, setTab] = useState<Tab>('home')
   const [sessionOpen, setSessionOpen] = useState(false)
@@ -91,7 +90,7 @@ function AppShell() {
   }, [lang])
 
   const updateReady = useUpdateReady()
-  useOfflinePictures(customPlans, settings)
+  useOfflinePictures(customPlans, settings, routines)
 
   // Load the other screens before they are needed, so that a lost connection can't keep one from opening.
   useEffect(() => {
@@ -145,7 +144,7 @@ function AppShell() {
       }
     }
     if (!active || active.workout !== w) {
-      setActive(createSession(w, sessions, settings, WARM_UP.length, COOL_DOWN.length))
+      setActive(createSession(w, sessions, settings, routines))
     }
     setSessionOpen(true)
   }
@@ -166,7 +165,7 @@ function AppShell() {
       }
     }
     if (!active || active.planId !== plan.id) {
-      setActive(createCustomSession(plan, sessions, settings, WARM_UP.length, COOL_DOWN.length))
+      setActive(createCustomSession(plan, sessions, settings, routines))
     }
     setSessionOpen(true)
   }
