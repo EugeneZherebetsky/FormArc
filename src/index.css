@@ -3042,7 +3042,60 @@ input[type='date'].input {
   }
 }
 
+/* ---------- Library exercises to add to a plan or warm-up ---------- */
+
+.pick-row {
+  gap: 4px;
+  padding: 0 8px 0 0;
+}
+
+.pick-add {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+  min-width: 0;
+  padding: 13px 4px 13px 18px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.pick-add > svg {
+  flex: none;
+}
+
+.pick-row:hover {
+  background: var(--surface-2);
+}
+
+.details-btn {
+  flex: none;
+}
+
 /* ---------- Warm-up and cool-down editor ---------- */
+
+/* A picture that opens the details. The padding makes it easier to hit. */
+.thumb-details {
+  position: relative;
+  display: flex;
+  flex: none;
+  margin: -6px;
+  padding: 6px;
+  border: 0;
+  background: none;
+}
+
+.thumb-details svg {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink-2);
+}
 
 .routine-edit {
   gap: 8px;
@@ -3065,7 +3118,7 @@ input[type='date'].input {
   gap: 0;
 }
 
-.routine-save {
+.sheet-action {
   position: sticky;
   bottom: 0;
   z-index: 1;

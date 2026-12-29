@@ -21,7 +21,16 @@ import { ExerciseFigure } from './ExerciseFigure'
 import { Icon } from './Icon'
 import { LineChart, Sheet } from './ui'
 
-export function ExerciseSheet({ id, onClose }: { id: ExerciseId; onClose: () => void }) {
+export function ExerciseSheet({
+  id,
+  onClose,
+  add,
+}: {
+  id: ExerciseId
+  onClose: () => void
+  /** Shown as a button when the exercise was opened to decide whether to add it to a list. */
+  add?: { label: string; disabled?: boolean; onAdd: () => void }
+}) {
   const { sessions, settings } = useStore()
   const { lang, t } = useI18n()
   useCatalog()
@@ -212,6 +221,12 @@ export function ExerciseSheet({ id, onClose }: { id: ExerciseId; onClose: () => 
           </div>
         )}
       </section>
+
+      {add && (
+        <button type="button" className="btn btn-primary btn-lg btn-block sheet-action" id="exercise-add" disabled={add.disabled} onClick={add.onAdd}>
+          <Icon name="plus" /> {add.label}
+        </button>
+      )}
     </Sheet>
   )
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import repdb from '../../public/repdb/exercises.json'
 import { CORE_EXERCISES } from '../../src/data/exerciseIds'
 import { EXERCISES } from '../../src/data/exercises'
 import { COOL_DOWN, WARM_UP } from '../../src/data/program'
@@ -64,6 +65,15 @@ describe('edited routines', () => {
     expect(routineFor('warmup', [{ base: 'lateral-walk', reps: 12, sides: true }], true, bodyweight)).toMatchObject([
       { name: 'Боковые выпады', amount: 'по 12 на сторону' },
     ])
+  })
+
+  it('links standard moves to library exercises, and to band exercises only with bands', () => {
+    const library = new Set(repdb.map((e) => e.id))
+    const links = [...WARM_UP, ...COOL_DOWN].flatMap((x) => x.exerciseId ?? [])
+    expect(links.filter((id) => !library.has(String(id)))).toEqual([])
+    for (const id of ['warmup', 'cooldown'] as const) {
+      for (const x of routineFor(id, undefined, false, bodyweight)) expect(x.exerciseId ?? '').not.toMatch(/band/)
+    }
   })
 
   it('gives timed moves a timer', () => {

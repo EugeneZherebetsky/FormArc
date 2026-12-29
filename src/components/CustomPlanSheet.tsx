@@ -19,8 +19,10 @@ import { MAX_REST, MIN_REST } from '../lib/session'
 import { useStore } from '../lib/store'
 import { BAND_LEVELS, convertWeight } from '../lib/types'
 import type { BandLevel, CustomPlan, CustomPlanItem, ExerciseId, WeightUnit, WorkoutId } from '../lib/types'
+import { ExerciseSheet } from './ExerciseSheet'
 import { Icon } from './Icon'
 import { NumberInput } from './NumberInput'
+import { DetailsButton, PickRow } from './PickRow'
 import { Sheet } from './ui'
 
 const WEIGHTED_EQUIPMENT = new Set([
@@ -143,6 +145,7 @@ export function CustomPlanSheet({
   const [group, setGroup] = useState<'All' | MuscleGroup>('All')
   const [query, setQuery] = useState('')
   const [pickerLimit, setPickerLimit] = useState(PICKER_PAGE)
+  const [detail, setDetail] = useState<{ id: ExerciseId; adding: boolean } | null>(null)
 
   const allExercises = useMemo(
     () => [...allCoreUnified(lang), ...allCatalogUnified(catalogItems, lang)],
@@ -206,6 +209,25 @@ export function CustomPlanSheet({
       }
       onClose={onClose}
       id="custom-plan-sheet"
+      over={
+        detail && (
+          <ExerciseSheet
+            id={detail.id}
+            onClose={() => setDetail(null)}
+            add={
+              detail.adding
+                ? {
+                    label: t('Add to plan', 'Добавить в план'),
+                    onAdd: () => {
+                      addExercise(detail.id)
+                      setDetail(null)
+                    },
+                  }
+                : undefined
+            }
+          />
+        )
+      }
     >
       <div className="field">
         <label htmlFor="plan-name">{t('Plan name', 'Название плана')}</label>
@@ -302,7 +324,8 @@ export function CustomPlanSheet({
                       <div style={{ fontWeight: 700, lineHeight: 1.25 }}>{ex.name}</div>
                       <div className="row between">
                         <div className="tiny muted">{localizeGroup(ex.group, lang, ex.group, '').title}</div>
-                        <div className="row" style={{ gap: 2 }}>
+                        <div className="row" style={{ gap: 2, ['--h' as string]: '34px' }}>
+                          <DetailsButton name={ex.name} onClick={() => setDetail({ id: item.exerciseId, adding: false })} />
                           <button
                             type="button"
                             className="btn btn-quiet btn-icon"
@@ -591,30 +614,14 @@ export function CustomPlanSheet({
           {catalog.slice(0, pickerLimit).map((ex) => {
             const count = items.filter((x) => x.exerciseId === ex.id).length
             return (
-              <button
-                type="button"
-                className="list-item"
+              <PickRow
                 key={String(ex.id)}
                 id={`plan-add-${ex.id}`}
-                onClick={() => addExercise(ex.id)}
-              >
-                <img className="thumb" src={ex.images[0]} alt="" loading="lazy" />
-                <div className="grow">
-                  <div style={{ fontWeight: 700 }}>
-                    {ex.isCore ? `#${ex.id} ` : ''}
-                    {ex.name}
-                  </div>
-                  <div className="tiny muted">
-                    {localizeGroup(ex.group, lang, ex.group, '').title} · {ex.bandLabel}
-                  </div>
-                </div>
-                {count > 0 && (
-                  <span className="tag tag-band">
-                    {t('Added', 'Добавлено')} ×{count}
-                  </span>
-                )}
-                <Icon name="plus" style={{ color: 'var(--accent)' }} />
-              </button>
+                exercise={ex}
+                count={count}
+                onAdd={() => addExercise(ex.id)}
+                onDetails={() => setDetail({ id: ex.id, adding: true })}
+              />
             )
           })}
           {catalog.length > pickerLimit && (
