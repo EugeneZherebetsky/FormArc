@@ -131,9 +131,9 @@ export function standardMoves(id: RoutineId): RoutineMove[] {
   return (id === 'warmup' ? WARM_UP : COOL_DOWN).map((x) => ({ base: x.id }))
 }
 
-/** Numbers to start from when the amount of a standard move is changed. "30–45 s" has a timer of 40 s. */
-export function standardAmount(base: string): Pick<RoutineMove, 'reps' | 'seconds' | 'sides'> {
-  const item = [...WARM_UP, ...COOL_DOWN].find((x) => x.id === base)
+/** Numbers, for the same [gear] as in routineFor, to start from when the amount of a standard move is changed. "30–45 s" has a timer of 40 s. */
+export function standardAmount(base: string, gear: Gear = BANDS): Pick<RoutineMove, 'reps' | 'seconds' | 'sides'> {
+  const item = [...warmUpFor(gear, false), ...coolDownFor(gear, false)].find((x) => x.id === base)
   if (item?.seconds) return { seconds: item.seconds, ...(item.sides ? { sides: true } : {}) }
   const reps = base === 'first-exercise' ? 10 : parseInt(item?.amount ?? '', 10) || 10
   return { reps, ...(/each/.test(item?.amount ?? '') ? { sides: true } : {}) }

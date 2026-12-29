@@ -74,6 +74,7 @@ describe('edited routines', () => {
 
   it('starts from the numbers of the standard amount', () => {
     expect(standardAmount('lateral-walk')).toEqual({ reps: 10, sides: true })
+    expect(standardAmount('lateral-walk', bodyweight)).toEqual({ reps: 8, sides: true })
     expect(standardAmount('first-exercise')).toEqual({ reps: 10 })
     expect(standardAmount('hip-flexor-stretch')).toEqual({ seconds: 30, sides: true })
   })
