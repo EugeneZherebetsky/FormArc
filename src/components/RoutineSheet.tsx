@@ -102,7 +102,7 @@ export function RoutineSheet({
           {rows.map(({ key, move }, i) => {
             const item = shown[i]
             const own = !move.base && !move.exerciseId
-            const amount = move.reps || move.seconds ? move : standardAmount(move.base ?? '')
+            const amount = move.reps || move.seconds ? move : standardAmount(move.base ?? '', gear)
             const timed = !!amount.seconds
             const setAmount = (a: Pick<RoutineMove, 'reps' | 'seconds' | 'sides'>) =>
               change(key, {
