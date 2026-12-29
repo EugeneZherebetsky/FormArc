@@ -110,18 +110,18 @@ export const WARM_UP: RoutineItem[] = [
   { id: 'march', name: 'March in place or skip', amount: '60 s', seconds: 60 },
   { id: 'arm-circles', name: 'Arm circles, forward and back', amount: '10 each' },
   { id: 'pull-aparts', name: 'Band Pull-Aparts, light band', amount: '15', exerciseId: 'band-pull-apart' },
-  { id: 'squats', name: 'Bodyweight squats', amount: '10' },
+  { id: 'squats', name: 'Bodyweight squats', amount: '10', exerciseId: 'bodyweight-squat' },
   { id: 'hip-hinges', name: 'Hip hinges, hands on hips', amount: '10' },
   { id: 'lateral-walk', name: 'Lateral Band Walk', amount: '10 steps each way', exerciseId: 'banded-lateral-walk' },
   { id: 'first-exercise', name: 'First exercise of the day, very light band', amount: '1 × 10' },
 ]
 
 export const COOL_DOWN: RoutineItem[] = [
-  { id: 'chest-stretch', name: 'Doorway chest stretch', amount: '30–45 s', seconds: 40 },
-  { id: 'hip-flexor-stretch', name: 'Kneeling hip-flexor stretch', amount: '30 s / side', seconds: 30, sides: true },
-  { id: 'hamstring-stretch', name: 'Lying hamstring stretch, band around foot', amount: '30 s / side', seconds: 30, sides: true },
-  { id: 'triceps-stretch', name: 'Overhead triceps stretch', amount: '30 s / side', seconds: 30, sides: true },
-  { id: 'childs-pose', name: 'Child’s pose, arms reaching forward', amount: '45 s', seconds: 45 },
+  { id: 'chest-stretch', name: 'Doorway chest stretch', amount: '30–45 s', seconds: 40, exerciseId: 'doorway-chest-stretch' },
+  { id: 'hip-flexor-stretch', name: 'Kneeling hip-flexor stretch', amount: '30 s / side', seconds: 30, sides: true, exerciseId: 'kneeling-hip-flexor-stretch' },
+  { id: 'hamstring-stretch', name: 'Lying hamstring stretch, band around foot', amount: '30 s / side', seconds: 30, sides: true, exerciseId: 'banded-hamstring-stretch' },
+  { id: 'triceps-stretch', name: 'Overhead triceps stretch', amount: '30 s / side', seconds: 30, sides: true, exerciseId: 'overhead-triceps-stretch' },
+  { id: 'childs-pose', name: 'Child’s pose, arms reaching forward', amount: '45 s', seconds: 45, exerciseId: 'childs-pose' },
   { id: 'breathing', name: 'Slow nasal breathing', amount: '5 breaths', seconds: 40 },
 ]
 

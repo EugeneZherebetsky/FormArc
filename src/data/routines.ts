@@ -95,6 +95,8 @@ function coolDownFor(gear: Gear, ru: boolean): RoutineItem[] {
   if (gear.bands) return items
   items[2] = {
     ...items[2],
+    // The library shows this stretch only with a band.
+    exerciseId: undefined,
     name: ru ? 'Растяжка задней поверхности бедра лёжа с полотенцем' : 'Lying hamstring stretch, towel around foot',
   }
   return items

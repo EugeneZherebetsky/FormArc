@@ -2,13 +2,15 @@ import { useMemo, useState } from 'react'
 import { allCatalogUnified, allCoreUnified, exerciseThumb, getAnyExercise, matchesEquipmentFilter, useCatalog } from '../data/catalog'
 import { isStandard, routineFor, standardAmount, standardMoves } from '../data/routines'
 import type { Gear } from '../data/routines'
-import { localizeGroup, pluralExercises, useI18n } from '../lib/i18n'
+import { pluralExercises, useI18n } from '../lib/i18n'
 import { useStore } from '../lib/store'
 import { MAX_MOVE_NAME, MAX_MOVE_REPS, MAX_MOVE_SECONDS, MAX_ROUTINE_MOVES } from '../lib/tracking'
 import type { RoutineId, RoutineMove } from '../lib/tracking'
 import type { ExerciseId } from '../lib/types'
+import { ExerciseSheet } from './ExerciseSheet'
 import { Icon } from './Icon'
 import { NumberInput } from './NumberInput'
+import { PickRow } from './PickRow'
 import { Sheet } from './ui'
 
 const PICKER_PAGE = 30
@@ -51,6 +53,7 @@ export function RoutineSheet({
   const [filter, setFilter] = useState(id === 'cooldown' ? 'stretching' : 'all')
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(PICKER_PAGE)
+  const [detail, setDetail] = useState<{ id: ExerciseId; adding: boolean } | null>(null)
 
   const draft = rows.map((r) => r.move)
   const shown = routineFor(id, draft, ru, gear)
@@ -91,6 +94,26 @@ export function RoutineSheet({
       eyebrow={`${pluralExercises(rows.length, lang)} · ${t('for every workout', 'для всех тренировок')}`}
       onClose={onClose}
       id="routine-sheet"
+      over={
+        detail && (
+          <ExerciseSheet
+            id={detail.id}
+            onClose={() => setDetail(null)}
+            add={
+              detail.adding
+                ? {
+                    label: id === 'warmup' ? t('Add to warm-up', 'Добавить в разминку') : t('Add to cool-down', 'Добавить в заминку'),
+                    disabled: full,
+                    onAdd: () => {
+                      add(moveFor(detail.id))
+                      setDetail(null)
+                    },
+                  }
+                : undefined
+            }
+          />
+        )
+      }
     >
       {rows.length === 0 ? (
         <div className="callout">
@@ -115,7 +138,17 @@ export function RoutineSheet({
             return (
               <div className="list-item plan-item" key={key}>
                 <div className="row" style={{ gap: 8 }}>
-                  {item.exerciseId && <img className="thumb" style={{ width: 48, height: 32 }} src={exerciseThumb(item.exerciseId)} alt="" loading="lazy" />}
+                  {item.exerciseId && (
+                    <button
+                      type="button"
+                      className="thumb-details"
+                      onClick={() => setDetail({ id: item.exerciseId!, adding: false })}
+                      aria-label={t(`Details: ${item.name}`, `Подробнее: ${item.name}`)}
+                    >
+                      <img className="thumb" style={{ width: 48, height: 32 }} src={exerciseThumb(item.exerciseId)} alt="" loading="lazy" />
+                      <Icon name="info" />
+                    </button>
+                  )}
                   {own ? (
                     <input
                       type="text"
@@ -244,19 +277,15 @@ export function RoutineSheet({
           {found.slice(0, limit).map((ex) => {
             const count = draft.filter((m) => m.exerciseId === ex.id).length
             return (
-              <button type="button" className="list-item" key={String(ex.id)} id={`routine-add-${ex.id}`} disabled={full} onClick={() => add(moveFor(ex.id))}>
-                <img className="thumb" src={ex.images[0]} alt="" loading="lazy" />
-                <div className="grow">
-                  <div style={{ fontWeight: 700 }}>{ex.name}</div>
-                  <div className="tiny muted">{localizeGroup(ex.group, lang, ex.group, '').title}</div>
-                </div>
-                {count > 0 && (
-                  <span className="tag tag-band" aria-label={t(`Added ×${count}`, `Добавлено ×${count}`)}>
-                    ×{count}
-                  </span>
-                )}
-                <Icon name="plus" style={{ color: 'var(--accent)' }} />
-              </button>
+              <PickRow
+                key={String(ex.id)}
+                id={`routine-add-${ex.id}`}
+                exercise={ex}
+                count={count}
+                disabled={full}
+                onAdd={() => add(moveFor(ex.id))}
+                onDetails={() => setDetail({ id: ex.id, adding: true })}
+              />
             )
           })}
           {found.length > limit && (
@@ -272,7 +301,7 @@ export function RoutineSheet({
         </div>
       </section>
 
-      <button type="button" className="btn btn-primary btn-lg btn-block routine-save" id="routine-save" disabled={rows.length === 0 || nameless} onClick={save}>
+      <button type="button" className="btn btn-primary btn-lg btn-block sheet-action" id="routine-save" disabled={rows.length === 0 || nameless} onClick={save}>
         {nameless ? t('Name your exercise to save', 'Введите название упражнения') : t('Save', 'Сохранить')}
       </button>
     </Sheet>

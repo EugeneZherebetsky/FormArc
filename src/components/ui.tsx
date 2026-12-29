@@ -1,9 +1,13 @@
-import { useEffect } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import type { ReactNode } from 'react'
 import { bandLabelL, bandShortL, useI18n } from '../lib/i18n'
 import { BAND_LEVELS } from '../lib/types'
 import type { BandLevel } from '../lib/types'
 import { Icon } from './Icon'
+
+/** Open sheets, the top one last. Exercise details can open over an editor. */
+const openSheets: object[] = []
+let overflowBefore = ''
 
 export function Sheet({
   title,
@@ -11,40 +15,53 @@ export function Sheet({
   onClose,
   children,
   id,
+  over,
 }: {
   title: ReactNode
   eyebrow?: ReactNode
   onClose: () => void
   children: ReactNode
   id?: string
+  /** Another sheet that opens on top of this one. */
+  over?: ReactNode
 }) {
   const { t } = useI18n()
+  const close = useEffectEvent(onClose)
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const me = {}
+    if (openSheets.length === 0) {
+      overflowBefore = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
+    }
+    openSheets.push(me)
+    // Escape closes only the top sheet, so that an unsaved plan below it stays open.
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && openSheets.at(-1) === me && close()
     window.addEventListener('keydown', onKey)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
     return () => {
       window.removeEventListener('keydown', onKey)
-      document.body.style.overflow = prev
+      openSheets.splice(openSheets.indexOf(me), 1)
+      if (openSheets.length === 0) document.body.style.overflow = overflowBefore
     }
-  }, [onClose])
+  }, [])
 
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" id={id} onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-head">
-          <div className="grow">
-            {eyebrow && <div className="eyebrow">{eyebrow}</div>}
-            <h2>{title}</h2>
+    <>
+      <div className="sheet-backdrop" onClick={onClose}>
+        <div className="sheet" role="dialog" aria-modal="true" id={id} onClick={(e) => e.stopPropagation()}>
+          <div className="sheet-head">
+            <div className="grow">
+              {eyebrow && <div className="eyebrow">{eyebrow}</div>}
+              <h2>{title}</h2>
+            </div>
+            <button className="btn btn-quiet btn-icon" onClick={onClose} aria-label={t('Close', 'Закрыть')} id="sheet-close">
+              <Icon name="x" />
+            </button>
           </div>
-          <button className="btn btn-quiet btn-icon" onClick={onClose} aria-label={t('Close', 'Закрыть')} id="sheet-close">
-            <Icon name="x" />
-          </button>
+          <div className="sheet-body">{children}</div>
         </div>
-        <div className="sheet-body">{children}</div>
       </div>
-    </div>
+      {over}
+    </>
   )
 }
 
