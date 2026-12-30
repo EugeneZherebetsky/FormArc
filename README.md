@@ -69,6 +69,19 @@ The Android and iPhone apps sign in to the same accounts and use the same `/api/
 - Programs, body data and edited warm-ups are `tracking` items: `{ kind, id, updatedAt, value }`, with `value: null` for a deleted one. `kind` is `program` (value: the program), `body` (id: `2027-01-04.weight`, value: a number in kg, km or cm) or `routine` (id: `warmup` or `cooldown`, value: `{ moves }`, see `RoutineMove` in `src/lib/tracking.ts`; `null` is the standard list). `GET /api/sync` returns them, and `POST /api/sync/push` (`tracking`) and `POST /api/tracking` (`items`) save them. The newest version of each item wins. Times ahead of the server clock are stored as `serverTime` from the reply, so a client must take that time over for the items it sent.
 - `POST /api/sync/push` keeps the newest version of plans and settings (`updatedAt`). It returns `rejected` (items it could not save), `stale` (the server has a newer version) and `skippedPlans` (over the limit of 10). Times of plans, settings and plan deletions ahead of the server clock are also stored as `serverTime`. A workout that ends ahead of it is moved back to end at `serverTime`.
 
+## Android app updates
+The Android app updates itself from here (`worker/androidReleases.ts`). None of these routes needs a FormArc account.
+
+| Route | Result |
+| --- | --- |
+| `GET /api/android/latest` | `versionCode`, `versionName`, `size`, `sha256` and `url` of the published version, or `404` |
+| `GET /api/android/apk/<versionCode>` | that APK (the live version and the one before it are kept) |
+| `GET /api/android/download` | the latest APK, the link for new phones |
+
+- The Android repository's build of `main` uploads each new version with its `scripts/publish-apk.sh`. How to release is in that repository's README, under "Releasing an update".
+- Uploads are accepted only with the token GitHub gives that workflow on `main`, so there is no key to store. If the Android repository, its `android.yml` or the branch `main` is renamed, change the constants in `worker/androidReleases.ts`.
+- APKs are stored in Workers KV (binding `APP_RELEASES`), split into parts because one value holds at most 25 MiB. The first deploy creates the storage, so nothing has to be set up. Pull-request previews have no such storage and answer `503`.
+
 ## MCP Server (AI Assistants & Bots)
 FormArc exposes a per-user **Streamable HTTP MCP** endpoint at `https://fit.ezherebetskii.com/mcp` authenticated via personal API tokens (`Authorization: Bearer fa_...`, SHA-256 hashed in D1).
 

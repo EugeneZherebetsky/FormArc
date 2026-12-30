@@ -10,6 +10,8 @@ export interface Env {
   GOOGLE_MOBILE_CLIENT_IDS?: string
   /** Cloudflare rate limiting binding for sign-in endpoints, keyed by client IP. Optional in local dev. */
   AUTH_RATE_LIMITER?: RateLimit
+  /** Published Android versions, see androidReleases.ts. Missing in pull-request previews. */
+  APP_RELEASES?: KVNamespace
 }
 
 export interface ApiTokenRow {

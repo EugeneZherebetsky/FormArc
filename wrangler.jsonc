@@ -20,6 +20,9 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Published versions of the Android app (worker/androidReleases.ts). There is no "id" on purpose:
+  // the first deploy creates the storage, and later deploys keep using it.
+  "kv_namespaces": [{ "binding": "APP_RELEASES" }],
   // Web client IDs the Android app asks Google for ID tokens with (public, not secrets), separated by
   // commas. /api/auth/mobile/google accepts only tokens issued to an ID listed here.
   // First: v1.4 and newer. Second: v1.3 and older; remove it once no phone uses those versions.

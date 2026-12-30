@@ -1,4 +1,5 @@
 // Worker entry point: routes /mcp, /api/* and static assets.
+import { handleAndroidRoutes } from './androidReleases'
 import { MCP_CORS_HEADERS, handleMcpPost } from './mcp'
 import { getAuthenticatedUser, handleAuthRoutes } from './auth'
 import { sha256Hex } from './crypto'
@@ -20,6 +21,8 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
   if (path === '/api/health' && method === 'GET') {
     return json({ ok: true, dbConfigured: Boolean(env.DB), googleEnabled })
   }
+
+  if (path.startsWith('/api/android/')) return handleAndroidRoutes(request, env, path, Date.now())
 
   if (!env.DB) {
     return json({ error: 'Server database (D1) is not bound yet.' }, 503)
