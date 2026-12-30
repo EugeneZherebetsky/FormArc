@@ -128,6 +128,7 @@ export async function handleAndroidRoutes(request: Request, env: Env, path: stri
     return json({ error: 'Not found.' }, 404)
   }
 
+  // KV can't compare and write in one step, so the Android workflow runs its builds of main one at a time.
   // Publishing, in this order: every part, the release, then "live" once the build has checked the download.
   const match = /^\/api\/android\/releases\/([1-9]\d{0,8})(?:\/(live|parts\/(\d)))?$/.exec(path)
   if (!match || method !== (match[3] ? 'PUT' : 'POST')) return json({ error: 'Not found.' }, 404)

@@ -5,6 +5,7 @@
   "name": "bandfit",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
+  // Also the address the Android build uploads to: the bot protection of ezherebetskii.com blocks GitHub.
   "workers_dev": true,
   "assets": {
     "directory": "./dist",

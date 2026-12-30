@@ -79,6 +79,7 @@ The Android app updates itself from here (`worker/androidReleases.ts`). None of 
 | `GET /api/android/download` | the latest APK, the link for new phones |
 
 - The Android repository's build of `main` uploads each new version with its `scripts/publish-apk.sh`. How to release is in that repository's README, under "Releasing an update".
+- Uploads come in on `bandfit.ezherebetsky.workers.dev`, because the bot protection of `ezherebetskii.com` answers GitHub's computers with a challenge page. Keep `workers_dev` on.
 - Uploads are accepted only with the token GitHub gives that workflow on `main`, so there is no key to store. If the Android repository, its `android.yml` or the branch `main` is renamed, change the constants in `worker/androidReleases.ts`.
 - APKs are stored in Workers KV (binding `APP_RELEASES`), split into parts because one value holds at most 25 MiB. The first deploy creates the storage, so nothing has to be set up. Pull-request previews have no such storage and answer `503`.
 
