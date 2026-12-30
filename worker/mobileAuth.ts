@@ -12,9 +12,10 @@ import {
   toPublicUser,
   tooManyAttempts,
 } from './auth'
-import { GoogleKeysUnavailable, verifyGoogleIdToken } from './googleIdToken'
+import { verifyGoogleIdToken } from './googleIdToken'
 import type { GoogleProfile } from './googleIdToken'
 import { json } from './http'
+import { SigningKeysUnavailable } from './jwt'
 import { takeMobileCode } from './mobileCodes'
 import type { ApiContext, UserRow } from './types'
 
@@ -92,7 +93,7 @@ export async function handleMobileAuthRoutes(ctx: ApiContext): Promise<Response 
     try {
       profile = await verifyGoogleIdToken(idToken, clientIds, now)
     } catch (err) {
-      if (err instanceof GoogleKeysUnavailable) {
+      if (err instanceof SigningKeysUnavailable) {
         return json({ error: 'Google sign-in is temporarily unavailable. Please try again.' }, 503)
       }
       throw err
